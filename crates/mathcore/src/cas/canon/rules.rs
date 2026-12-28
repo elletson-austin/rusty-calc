@@ -1,6 +1,7 @@
 //! Exact values of calls, whole-number (C4c) rules, radicals and roots of positive powers.
 
 use super::*;
+use crate::lang::expr::size;
 
 // ---- building ---------------------------------------------------------------
 
@@ -85,14 +86,57 @@ fn sine_twelfths(k: u64) -> Option<(Rational, i64)> {
     Some((Rational::new(i128::from(sign * halves), 2)?, m))
 }
 
-/// A trig function at an exact multiple of π/6 or π/4, exactly: sin(π/4) = √2/2,
-/// tan(π/3) = √3, sec(π) = −1. From sin and cos as q·√m, the others as their ratios. `None`
+/// Σ q·√m, as a sum.
+fn surds<const N: usize>(parts: [(i128, i64); N]) -> Option<Canon> {
+    let mut sum = number(Number::int(0));
+    for (q, m) in parts {
+        let part = if m == 1 { number(Number::int(1)) } else { radical(&number(Number::int(m)))? };
+        sum = add(sum, scale(part, &Number::Exact(Rational::integer(q)))?)?;
+    }
+    settle(sum)
+}
+
+/// A trig function at k·π/12 for an odd k that isn't a multiple of 3 (0 < k < 24):
+/// sin(π/12) = (√6 − √2)/4, tan(π/12) = 2 − √3, sec(π/12) = √6 − √2.
+fn odd_twelfths(f: Func, k: u64) -> Option<Canon> {
+    let (half, sin_sign): (u64, i128) = (k % 12, if k < 12 { 1 } else { -1 });
+    let cos_sign: i128 = if (6..18).contains(&k) { -1 } else { 1 };
+    // the reference angle a·π/12, a = 1 or 5, and −1 or 1 as it's the smaller or the larger
+    let a = half.min(12 - half);
+    let larger: i128 = if a == 1 { -1 } else { 1 };
+    // (√6 ∓ √2)/4, the sine of π/12 and of 5π/12; a product, as `(sqrt(6) - sqrt(2))/4` reads
+    let quarter = |second: i128, sign: i128| {
+        let quarter = Number::Exact(Rational::new(sign, 4)?);
+        multiply(number(quarter), surds([(1, 6), (second, 2)])?)
+    };
+    if f == Func::Sin {
+        quarter(larger, sin_sign)
+    } else if f == Func::Cos {
+        quarter(-larger, cos_sign)
+    } else if f == Func::Tan {
+        surds([(2 * sin_sign * cos_sign, 1), (larger * sin_sign * cos_sign, 3)])
+    } else if f == Func::Cot {
+        surds([(2 * sin_sign * cos_sign, 1), (-larger * sin_sign * cos_sign, 3)])
+    } else if f == Func::Sec {
+        surds([(cos_sign, 6), (larger * cos_sign, 2)])
+    } else {
+        // csc, the last of `trig_at_textbook_angle`'s six
+        surds([(sin_sign, 6), (-larger * sin_sign, 2)])
+    }
+}
+
+/// A trig function at an exact multiple of π/12, exactly: sin(π/4) = √2/2,
+/// tan(π/3) = √3, sec(π) = −1. At multiples of π/6 and π/4 from sin and cos as q·√m, the
+/// others as their ratios; the rest are `odd_twelfths`'. `None`
 /// where it's undefined (tan(π/2), csc(π), cot(0)), or for any other argument. The one home
 /// of these values (`cas/isolate/angles.rs` reads it back).
 fn trig_at_textbook_angle(f: Func, arg: &Canon) -> Option<Canon> {
     let twelfths = pi_multiple(arg)?.checked_mul(&Rational::integer(12))?.to_integer()?;
     let k = twelfths.magnitude_rem(24);
     let k = if twelfths.signum() < 0 { (24 - k) % 24 } else { k };
+    if !k.is_multiple_of(2) && !k.is_multiple_of(3) {
+        return odd_twelfths(f, k);
+    }
     let (sin, cos) = (sine_twelfths(k)?, sine_twelfths((k + 6) % 24)?);
     let one = (Rational::ONE, 1);
     let (top, bottom) = match f {
@@ -162,22 +206,31 @@ fn inverse_at_textbook_value(f: Func, v: &Canon) -> Option<Canon> {
     } else {
         return None;
     };
-    // only what a sine can be: an exact number, or a number times one square root
-    let number_like = match v.as_number() {
-        Some(n) => n.is_exact(),
-        None => {
-            is_zero(&v.constant)
-                && v.terms.len() == 1
-                && v.terms.keys().all(|p| p.0.len() == 1 && p.0.keys().all(|a| radical_base(a).is_some()))
-        }
-    };
-    if !number_like {
+    // only what a textbook value can be: numbers and square roots of them
+    if !is_surd(v, true) {
         return None;
     }
+    let spread = v.expanded_on_top().ok()?;
     range.filter_map(|k| Some((k, Rational::new(k, 12)?))).find_map(|(_, r)| {
         let angle = scale(atom(Atom::Const(Constant::Pi)), &Number::Exact(r))?;
-        (trig_at_textbook_angle(forward, &angle).as_ref() == Some(v)).then_some(angle)
+        let value = trig_at_textbook_angle(forward, &angle)?;
+        (value.expanded_on_top().ok()? == spread).then_some(angle)
     })
+}
+
+/// Whether `v` is at most two exact numbers times square roots of numbers, or (`grouped`)
+/// times one such sum: the shapes of `trig_at_textbook_angle`'s values.
+fn is_surd(v: &Canon, grouped: bool) -> bool {
+    v.constant.is_exact()
+        && v.terms.len() <= 2
+        && v.terms.iter().all(|(product, c)| {
+            c.is_exact()
+                && product.0.len() == 1
+                && product.0.iter().all(|(a, &k)| match a {
+                    Atom::Group(g) => grouped && k == 1 && is_surd(g, false),
+                    a => k == 1 && radical_base(a).is_some(),
+                })
+        })
 }
 
 // ---- roots of positive powers -----------------------------------------------
@@ -359,12 +412,90 @@ fn turned_over(arg: &Canon) -> Option<Rational> {
     (r.signum() > 0 && r < Rational::ONE).then(|| r.recip()).flatten()
 }
 
+// ---- trig of inverse trig ---------------------------------------------------
+
+/// The most nodes u may have, as it prints, for a trig function of an inverse one at u to be
+/// written out: two of the forms write u twice, so a nest would double at each level.
+const MAX_INVERSE_ARGUMENT: usize = 40;
+
+/// sin, cos or tan of asin, acos or atan of u, written out (c1-canon.md, "Trig of inverse
+/// trig").
+pub(super) struct OfInverse {
+    pub(super) value: Canon,
+    /// √(1 − u²) after asin and acos, where the value is written with it.
+    pub(super) root: Option<Canon>,
+    /// What tan's denominator needs not to be 0, beside what the inverse function needs.
+    pub(super) below: Option<Canon>,
+}
+
+/// f(arg) written out, when f is sin, cos or tan and arg is one inverse of them alone, at a u
+/// without i of at most `MAX_INVERSE_ARGUMENT` nodes.
+#[inline(never)]
+pub(super) fn of_inverse(f: Func, arg: &Canon) -> Option<OfInverse> {
+    if !matches!(f, Func::Sin | Func::Cos | Func::Tan) {
+        return None;
+    }
+    let Atom::Call(g @ (Func::Asin | Func::Acos | Func::Atan), u) = lone_atom(arg)? else { return None };
+    if !is_real(u) || !at_most_nodes(u, MAX_INVERSE_ARGUMENT) {
+        return None;
+    }
+    let u = (**u).clone();
+    let square = power(u.clone(), number(Number::int(2)))?;
+    // √(1 − u²) after asin and acos, √(u² + 1) after atan
+    let root = |sign: i64| {
+        let under = add(number(Number::int(1)), scale(square.clone(), &Number::int(sign))?)?;
+        Some(call(Func::Sqrt, Box::new(settle(under)?)))
+    };
+    let over = |top: Canon, bottom: Canon| multiply(top, power(bottom, number(Number::int(-1)))?);
+    let one = number(Number::int(1));
+    // `kept`: the root of 1 − u² the value has
+    let sine = f == Func::Sin;
+    let (value, below, kept) = if (*g == Func::Asin && sine)
+        || (*g == Func::Acos && f == Func::Cos)
+        || (*g == Func::Atan && f == Func::Tan)
+    {
+        (u, None, None)
+    } else if *g == Func::Atan {
+        (over(if sine { u } else { one }, root(1)?)?, None, None)
+    } else if f != Func::Tan {
+        let under = root(-1)?;
+        (under.clone(), None, Some(under))
+    } else if *g == Func::Asin {
+        let under = root(-1)?;
+        (over(u, under.clone())?, Some(under.clone()), Some(under))
+    } else {
+        let under = root(-1)?;
+        (over(under.clone(), u.clone())?, Some(u), Some(under))
+    };
+    Some(OfInverse { value: settle(value)?, root: kept, below })
+}
+
+/// Whether `c` prints with at most `most` nodes. Each atom is at least one, so a big form is
+/// refused without printing it.
+fn at_most_nodes(c: &Canon, most: usize) -> bool {
+    let (mut left, mut seen) = (vec![c], 0);
+    while let Some(c) = left.pop() {
+        for a in c.terms.keys().flat_map(|p| p.0.keys()) {
+            seen += 1;
+            if seen > most {
+                return false;
+            }
+            left.extend(a.inside());
+        }
+    }
+    c.to_expr().is_some_and(|e| size(&e) <= most)
+}
+
 /// f(arg) as one node: its exact value where it has one (`exact_value`,
-/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `power_of_a_positive_power`), minus
-/// the log of the reciprocal for ln of a number below 1, or an atom.
+/// `trig_at_textbook_angle`, `inverse_at_textbook_value`, `radical`, `power_of_a_positive_power`),
+/// trig of inverse trig written out (`of_inverse`), minus the log of the reciprocal for ln of
+/// a number below 1, or an atom.
 pub(super) fn call(f: Func, arg: Box<Canon>) -> Canon {
     if let Some(value) = trig_at_textbook_angle(f, &arg).or_else(|| inverse_at_textbook_value(f, &arg)) {
         return value;
+    }
+    if let Some(found) = of_inverse(f, &arg) {
+        return found.value;
     }
     if let Some(order) = root_order(f)
         && let Some(value) = power_of_a_positive_power(&arg, &number(Number::Exact(order)))

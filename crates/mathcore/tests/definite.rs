@@ -388,10 +388,11 @@ fn a_constant_with_no_real_value_is_said() {
 
 #[test]
 fn split_points_are_looked_for_only_where_they_can_be() {
-    // cos(atan t) is never 0: undoing gives tan(pi/2 + pi*n), no number for any n
-    for (f, lo, hi) in [("abs(cos(atan(t)))", "1", "3"), ("abs(t)*2*t*tan(atan(t))", "1", "3")] {
-        let found = definite(&p(f), "t", &p(lo), &p(hi));
-        assert!(matches!(found, Verdict::CantTell(_)), "∫ {f}: {found:?}");
+    // cos(atan t) is never 0, and both are written out (1/√(t² + 1), t): nothing to undo
+    for (f, lo, hi, value) in
+        [("abs(cos(atan(t)))", "1", "3", "-asinh(1) + asinh(3)"), ("abs(t)*2*t*tan(atan(t))", "1", "3", "40")]
+    {
+        assert_eq!(parse(&format!("integrate({f}, t, {lo}, {hi})")).unwrap().to_string(), value, "{f}");
     }
     // families that n moves by whole periods are one point each
     let found = parse("integrate(abs(t - tan(atan(5))), t, 4, 7)").unwrap();

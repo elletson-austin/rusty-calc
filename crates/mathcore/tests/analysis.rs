@@ -266,3 +266,39 @@ fn a_piecewise_function_has_at_most_64_pieces() {
     let message = parse(&pieces(65)).unwrap_err().message;
     assert_eq!(message, "at most 64 pieces in braces");
 }
+
+// ---- P(k)·r^k and telescoping sums (round 35, C5) ----
+
+fn closed(text: &str) -> String {
+    mathcore::simplify(&parse(text).unwrap()).to_string()
+}
+
+#[test]
+fn a_polynomial_times_a_power_has_a_closed_form() {
+    assert_eq!(closed("sum(k*2^k, k, 1, n)"), "{n < 1: 0, 2^(floor(n) + 1)*(floor(n) - 1) + 2}");
+    assert_eq!(closed("sum(k/2^k, k, 1, n)"), "{n < 1: 0, -0.5^floor(n)*(floor(n) + 2) + 2}");
+}
+
+#[test]
+fn a_rational_sum_that_telescopes_has_a_closed_form() {
+    assert_eq!(closed("sum(1/(k*(k + 1)), k, 1, n)"), "{n < 1: 0, -1/(floor(n) + 1) + 1}");
+    assert_eq!(
+        closed("sum(1/(k*(k + 2)), k, 1, n)"),
+        "{n < 1: 0, -1/(2*(floor(n) + 1)) - 1/(2*(floor(n) + 2)) + 0.75}"
+    );
+}
+
+#[test]
+fn what_does_not_telescope_stays_a_sum() {
+    for text in [
+        "sum(1/k^2, k, 1, n)",
+        "sum(1/k, k, 1, n)",
+        "sum(1/(k*(k + 33)), k, 1, n)",
+        // the lower bound isn't an exact number past every root
+        "sum(1/(k*(k + 1)), k, -3, n)",
+        "sum(1/(k*(k + 1)), k, m, n)",
+        "sum(k*0^k, k, 1, n)",
+    ] {
+        assert!(closed(text).starts_with("sum("), "{text}: {}", closed(text));
+    }
+}

@@ -3489,3 +3489,75 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+/// sin(atan(…)) writes its argument twice: only up to 40 nodes, so a nest doesn't double at
+/// every level (round 35, C1). The answer reads back as itself; its conditions are checked
+/// to as well at 8 deep (in the deepest nests `simplify` reduces a condition's roots further
+/// each time it's read: c1-canon.md, "Trig of inverse trig").
+#[test]
+fn trig_of_inverse_trig_nests_are_bounded() {
+    for (outer, inner) in
+        [("sin", "atan"), ("cos", "atan"), ("tan", "asin"), ("tan", "acos"), ("sin", "acos")]
+    {
+        for deep in [8, 40] {
+            let text = (0..deep).fold("x".to_string(), |u, _| format!("{outer}({inner}({u}))"));
+            on_small_stack(60, move || {
+                if let Ok(e) = parse(&text) {
+                    let once = simplify(&e);
+                    assert!(size(&once.expr) < 1_000, "{}", size(&once.expr));
+                    let twice = simplify(&once.to_expr());
+                    assert_eq!(twice.expr, once.expr);
+                    assert!(deep > 8 || twice == once, "{once} / {twice}");
+                }
+            });
+        }
+    }
+}
+
+/// One root per index factors every base of a product (round 35, C3): large bases, many
+/// roots, and powers of a sum of them multiplied out.
+#[test]
+fn grouping_numeric_roots_is_bounded() {
+    let primes = ["1000000000039", "1000000000061", "1000000000063", "1000000000091"];
+    let big = "1".to_string() + &"0".repeat(60) + "7";
+    for text in [
+        (2..60).map(|k| format!("{k}^(1/{})", 2 + k % 5)).collect::<Vec<_>>().join("*"),
+        primes.map(|p| format!("sqrt({p})")).join("*"),
+        format!("{big}^(1/3)*{big}^(1/4)*sqrt({big})"),
+        "expand((2^(1/3) + 3^(1/4) + sqrt(5))^12)".to_string(),
+        format!("expand((sqrt({}) + sqrt({}))^10)", primes[0], primes[1]),
+    ] {
+        on_small_stack(60, move || {
+            if let Ok(e) = parse(&text) {
+                let once = simplify(&e);
+                assert_eq!(simplify(&once.to_expr()), once, "{text}");
+            }
+        });
+    }
+}
+
+/// The closed forms of round 35 (C5): high degrees, many parameters, denominators of the
+/// highest degree and roots far apart.
+#[test]
+fn closed_forms_of_weighted_and_rational_sums_are_bounded() {
+    let chain = (0..30).map(|j| format!("(k + {j})")).collect::<Vec<_>>().join("*");
+    let apart =
+        (0..15).map(|j| format!("1/((k + {j}/17)*(k + {j}/17 + 32))")).collect::<Vec<_>>().join(" + ");
+    for text in [
+        format!("sum(1/({chain}), k, 1, n)"),
+        format!("sum({apart}, k, 1, n)"),
+        "sum(k^10*2^k, k, 1, n)".to_string(),
+        "sum((a*k + b)^10*r^k, k, 1, n)".to_string(),
+        "sum((k + a + b + c + d + f)^10*r^k, k, 1, n)".to_string(),
+        "sum(((k + 1)^10)^10*2^k, k, 1, n)".to_string(),
+        "sum(k*2^(10^30*k), k, 1, n)".to_string(),
+        "sum(1/(k*(k + 1)), k, 10^400, n)".to_string(),
+        "sum(1/(k + 1)^1000, k, 1, n)".to_string(),
+    ] {
+        on_small_stack(60, move || {
+            if let Ok(e) = parse(&text) {
+                let _ = simplify(&e);
+            }
+        });
+    }
+}

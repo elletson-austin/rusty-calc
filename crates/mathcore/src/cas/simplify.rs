@@ -306,6 +306,7 @@ fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec
         let guard = condition_of(piece)?;
         // √v ≥ 0 says nothing beside v ≥ 0 (what a (√√x)² leaves)
         let redundant = always_holds(&guard)
+            || said_by_root(piece, &before, &after)
             || identities::said_by_twin(piece, &before, &after)
             || (nowhere && fails_everywhere(&guard))
             || root_at_least_0(piece).is_some_and(|p| before.contains(&p) || after.contains(&p));
@@ -314,6 +315,40 @@ fn lost(before: &BTreeSet<Piece>, result: &Expr, identities: bool) -> Option<Vec
         }
     }
     Some(guards)
+}
+
+/// Whether `piece` says what another does, of −1 ≤ u ≤ 1 and the conditions of √(1 − u²),
+/// which trig of asin and acos is written with. The interval goes where the result keeps
+/// that root, or where 1 − u² > 0 is needed beside it; otherwise the interval stays and
+/// 1 − u² ≥ 0 goes.
+fn said_by_root(piece: &Piece, before: &BTreeSet<Piece>, after: &BTreeSet<Piece>) -> bool {
+    let Piece::Holds(sides, ops) = piece else { return false };
+    if let Some(under) = under_root_of_interval(piece) {
+        let Some(zero) = Canon::of(&Expr::int(0)) else { return false };
+        let root = |op| Piece::Holds(vec![under.clone(), zero.clone()], vec![op]);
+        let strict = root(Rel::Greater);
+        return after.contains(&root(Rel::GreaterEq)) || after.contains(&strict) || before.contains(&strict);
+    }
+    let [under, zero] = &sides[..] else { return false };
+    ops[..] == [Rel::GreaterEq]
+        && zero.exact_number() == Some(Rational::ZERO)
+        && before.iter().any(|p| under_root_of_interval(p).as_ref() == Some(under))
+}
+
+/// 1 − u², multiplied out as the pieces are, when `piece` is −1 ≤ u ≤ 1.
+fn under_root_of_interval(piece: &Piece) -> Option<Canon> {
+    let Piece::Holds(sides, ops) = piece else { return None };
+    let [low, u, high] = &sides[..] else { return None };
+    if ops[..] != [Rel::LessEq, Rel::LessEq]
+        || low.exact_number() != Some(Rational::integer(-1))
+        || high.exact_number() != Some(Rational::ONE)
+    {
+        return None;
+    }
+    let square = Expr::bin(BinOp::Pow, u.to_expr()?, Expr::int(2));
+    // (√x)² is x in the root the result keeps, whether or not the input asked for it
+    let under = identities::canon(&Canon::of(&Expr::bin(BinOp::Sub, Expr::int(1), square))?);
+    Some(under.expanded().unwrap_or(under))
 }
 
 /// For the piece √v ≥ 0, the piece v ≥ 0, which says it already.

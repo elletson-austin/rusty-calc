@@ -1127,3 +1127,24 @@ fn a_constant_that_simplifies_is_the_number_it_is() {
     assert_eq!(undone("ln(x^2) = -4, x"), "x = -1/e^2 or x = 1/e^2");
     assert_eq!(solve("asin(-1)^2 = atan(9*x), x").unwrap().to_string(), "no solutions");
 }
+
+/// The first three are kept as families on purpose in round 35: solve can't solve the forms
+/// simplify now writes their left sides in (docs/design/round-35.md, C1).
+#[test]
+fn trig_of_inverse_trig_in_an_equation() {
+    for (written, answer) in [
+        (
+            "sin(atan(x)) = 1/2, x",
+            "x = tan(2*pi*n + pi/6) {-pi/2 < 2*pi*n + pi/6 < pi/2} or x = tan(2*pi*n + 5*pi/6) {-pi/2 < 2*pi*n + 5*pi/6 < pi/2} {n in Z}",
+        ),
+        (
+            "cos(asin(x)) = 1/2, x",
+            "x = sin(2*pi*n - pi/3) {-pi/2 ≤ 2*pi*n - pi/3 ≤ pi/2} or x = sin(2*pi*n + pi/3) {-pi/2 ≤ 2*pi*n + pi/3 ≤ pi/2} {n in Z}",
+        ),
+        ("tan(acos(x)) = 1, x", "x = cos(pi*n + pi/4) {0 ≤ pi*n + pi/4 ≤ pi} {n in Z}"),
+        ("x*sin(atan(x)) = 0, x", "x = 0"),
+        ("sin(atan(x)) + x = 0, x", "x = 0"),
+    ] {
+        assert_eq!(solve(written).unwrap().to_string(), answer, "{written}");
+    }
+}

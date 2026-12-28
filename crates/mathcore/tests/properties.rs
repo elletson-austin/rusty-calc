@@ -7136,3 +7136,181 @@ proptest_divided! { 8;
         prop_assert!(answer.contains("every x"), "{}: {}", text, answer);
     }
 }
+
+// ---- trig of inverse trig (round 35, C1) ----
+
+proptest! {
+    /// sin, cos, tan of asin, acos, atan written out keep the value wherever the input has
+    /// one, say where it hasn't, and stay as they are when simplified again.
+    #[test]
+    fn trig_of_inverse_trig_keeps_the_value(
+        outer in prop::sample::select(vec!["sin", "cos", "tan"]),
+        inner in prop::sample::select(vec!["asin", "acos", "atan"]),
+        u in prop::sample::select(vec![
+            "x", "-x", "x/2", "2*x", "x^2", "x + 1", "sqrt(x)", "1/x", "ln(x)", "x^2 - 1",
+            "sin(x)", "sin(atan(x))", "cos(asin(x))", "1/3", "-3/7", "2", "e^x", "x*(x - 1)",
+        ]),
+        at in -3.0f64..3.0,
+    ) {
+        let e = parse(&format!("{outer}({inner}({u}))")).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(simplify(&once.to_expr()), once.clone(), "{}", e);
+        let value = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[at]);
+        let (before, after) = (value(&e), value(&once.to_expr()));
+        // at a domain's very edge the two round to different sides
+        let edge = [-1.0f64, 0.0, 1.0].iter().any(|p| (at - p).abs() < 1e-6);
+        if !edge && before.is_finite() {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{}: {} {} {}", e, at, before, after);
+        }
+        if !edge && before.is_nan() {
+            prop_assert!(after.is_nan(), "{} = {} at {}: {}", e, once, at, after);
+        }
+    }
+}
+
+// ---- angles at pi/12 (round 35, C2) ----
+
+proptest! {
+    /// Every trig function at k·π/12 keeps its value, reads back as itself, and its
+    /// inverse gives an angle with that value.
+    #[test]
+    fn trig_at_twelfths_keeps_the_value(
+        f in prop::sample::select(vec!["sin", "cos", "tan", "cot", "sec", "csc"]),
+        k in -40i64..41,
+    ) {
+        let e = parse(&format!("{f}({k}*pi/12)")).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(simplify(&once.to_expr()), once.clone(), "{}", e);
+        prop_assert_eq!(&parse(&once.to_string()).map(|p| simplify(&p)), &Ok(once.clone()));
+        let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let before = value(&e);
+        if before.abs() < 1e9 {
+            prop_assert!((before - value(&once.to_expr())).abs() < 1e-9 * (1.0 + before.abs()), "{}: {}", e, once);
+            if matches!(f, "sin" | "cos" | "tan") {
+                let angle = simplify(&Expr::call(
+                    match f { "sin" => Func::Asin, "cos" => Func::Acos, _ => Func::Atan },
+                    once.to_expr(),
+                ));
+                let back = simplify(&Expr::call(
+                    match f { "sin" => Func::Sin, "cos" => Func::Cos, _ => Func::Tan },
+                    angle.to_expr(),
+                ));
+                prop_assert_eq!(back.expr, once.expr, "{}: {}", e, angle);
+                prop_assert!(!angle.to_string().contains('a'), "{}: {}", e, angle);
+            }
+        }
+    }
+}
+
+// ---- one root per index (round 35, C3) ----
+
+proptest! {
+    /// A product of numeric roots is one form however it's grouped and ordered, with the
+    /// value it had.
+    #[test]
+    fn numeric_roots_are_one_form_however_grouped(
+        factors in prop::collection::vec(
+            (prop::sample::select(vec![2i64, 3, 4, 5, 6, 8, 10, 12, 18, 45, 72, 1001, 99991, 1_000_003]),
+             -5i64..6, prop::sample::select(vec![2i64, 3, 4, 6])),
+            1..5,
+        ),
+        split in 0usize..5,
+    ) {
+        let texts: Vec<String> = factors.iter().map(|(b, a, d)| format!("{b}^({a}/{d})")).collect();
+        let split = split.min(texts.len() - 1);
+        let forward = texts.join("*");
+        let backward = texts.iter().rev().cloned().collect::<Vec<_>>().join("*");
+        let (left, right) = texts.split_at(split);
+        let grouped = if left.is_empty() {
+            forward.clone()
+        } else {
+            format!("({})*({})", left.join("*"), right.join("*"))
+        };
+        let once = simplify(&parse(&forward).unwrap());
+        for other in [backward, grouped] {
+            prop_assert_eq!(&simplify(&parse(&other).unwrap()), &once, "{} against {}", other, forward);
+        }
+        prop_assert_eq!(&simplify(&once.to_expr()), &once, "{}", forward);
+        let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let before = value(&parse(&forward).unwrap());
+        prop_assert!((before - value(&once.to_expr())).abs() <= 1e-9 * before.abs(), "{}: {}", forward, once);
+    }
+}
+
+// ---- quotients of a pair (round 35, C4) ----
+
+proptest! {
+    /// A quotient cancelled as a whole keeps the value, has none where the input had none,
+    /// and reads back as itself.
+    #[test]
+    fn a_cancelled_quotient_of_a_pair_keeps_the_value(
+        pair in prop::sample::select(vec![
+            ("cos", "sin"), ("sin", "cos"), ("tan", "sec"), ("sec", "tan"),
+            ("cot", "csc"), ("csc", "cot"), ("sinh", "cosh"), ("cosh", "sinh"),
+        ]),
+        power in prop::sample::select(vec![2u32, 4]),
+        a in -2i64..3,
+        b in prop::sample::select(vec![-2i64, -1, 1, 2]),
+        over in any::<bool>(),
+        at in -3.0f64..3.0,
+    ) {
+        let (top, below) = pair;
+        let square = format!("{top}(x)^{power}");
+        let line = format!("{a} + ({b})*{below}(x)");
+        let text = if over { format!("({line})/{square}") } else { format!("{square}/({line})") };
+        let e = parse(&text).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(&simplify(&once.to_expr()).expr, &once.expr, "{}", text);
+        let value = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[at]);
+        let (before, after) = (value(&e), value(&once.to_expr()));
+        // at a hole or a pole the two round to different sides
+        if before.is_finite() && before.abs() < 1e6 {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{}: {} {} {}", once, at, before, after);
+        }
+    }
+}
+
+// ---- P(k)·r^k and telescoping sums (round 35, C5) ----
+
+/// The closed form of `text` against its terms added, at n = 0 to 8.
+fn a_closed_form_counts(text: &str) -> Result<(), TestCaseError> {
+    let e = parse(text).unwrap();
+    let closed = simplify(&e).to_expr();
+    prop_assert!(!closed.to_string().starts_with("sum("), "{}: {}", text, closed);
+    let value = |e: &Expr, n: f64| compile(e, &["n"]).unwrap().eval(&[n]);
+    for n in [0.0, 1.0, 2.0, 2.5, 5.0, 8.0] {
+        let (counted, found) = (value(&e, n), value(&closed, n));
+        prop_assert!(
+            (counted - found).abs() <= 1e-7 * (1.0 + counted.abs()),
+            "{}: {} at {}: {} {}",
+            text,
+            closed,
+            n,
+            counted,
+            found
+        );
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn a_polynomial_times_a_power_is_summed(
+        c in prop::collection::vec(-3i64..4, 1..5),
+        r in prop::sample::select(vec!["2", "3", "-2", "1/2", "-1/3", "1", "-1"]),
+        lo in 0i64..4,
+    ) {
+        let p = c.iter().enumerate().map(|(j, c)| format!("({c})*k^{j}")).collect::<Vec<_>>().join(" + ");
+        a_closed_form_counts(&format!("sum(({p})*({r})^k, k, {lo}, n)"))?;
+    }
+
+    #[test]
+    fn a_telescoping_rational_sum_is_summed(
+        a in 0i64..4,
+        d in 1i64..5,
+        s in prop::sample::select(vec![1i64, 2, 3]),
+        lo in 1i64..4,
+    ) {
+        a_closed_form_counts(&format!("sum(1/(({s}*k + {a})*({s}*k + {a} + {s}*{d})), k, {lo}, n)"))?;
+    }
+}

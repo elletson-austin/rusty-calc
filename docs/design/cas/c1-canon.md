@@ -415,3 +415,32 @@ which reads `trig_at_textbook_angle` the other way): `asin(1)` is pi/2, `acos(1)
 `3^(1/3)*sqrt(3)*12^(1/3)` can still come out two ways. One form needs every base factored
 into primes (12^(1/3) as 2^(2/3)·3^(1/3), and `sqrt(6)` against `sqrt(2)*sqrt(3)`), which
 isn't built.
+
+## Trig of inverse trig, pi/12, one root per index, as built (2026-12-28, round 35 C1–C3)
+
+**Trig of inverse trig** (`rules.rs`, `of_inverse`): the table of round-35.md, for a u of at
+most 40 nodes without i. asin's and acos's domain is kept; where the result has √(1 − u²) the
+interval is not said twice, and where neither is kept the interval is (`simplify.rs`,
+`said_by_root`). The root's condition is noted by Canon although the input didn't write it,
+so a printed result reads back the same. `solve` is as before for a lone trig of an inverse
+(it works on the tree as written): `sin(atan(x)) = 1/2` still lists a family
+(the coordinator kept that answer; listing a family's finitely many members is a later round).
+
+**pi/12** (`odd_twelfths`): the six functions at every multiple; asin, acos and atan read it
+back, compared multiplied out, so both `(sqrt(6) - sqrt(2))/4` and `sqrt(6)/4 - sqrt(2)/4`
+give pi/12. A sum of exactly two numbers or roots of numbers of opposite signs prints the
+positive one first (`print.rs`, `is_surd_pair`). `solve` gives the new angles with no change
+to `isolate/`.
+
+**One root per index** (`canon/roots.rs`): trial division up to `SQUARE_PART_LIMIT`; a prime
+that also has a power with letters in the exponent goes into that (2^(x + 1/2)).
+
+**Found, left.**
+- A power of a composite number with letters (6^x) still takes only its own root, so
+  `6^x*sqrt(6)/sqrt(2)` is `sqrt(2)*6^(x + 0.5)/2` and `6^x*sqrt(3)` stays: two forms of one
+  value (letters in exponents were out).
+- In a nest of 28 or more `sin(acos(…))`, the answer is stable but its conditions are reduced
+  further when read back.
+- A condition whose root is squared can lose that root's own condition when the identities
+  reduce it: `acos(sqrt(1 - sqrt(1 - x^2)^2))` minus itself is `0 {-1 ≤ sqrt(x^2) ≤ 1}`,
+  without 1 − x² ≥ 0 (not compared with the code before this round).

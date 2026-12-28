@@ -34,9 +34,11 @@
 //!   that an explicit one, once wrapped in the empty-range cut below, blocks Canon from
 //!   simplifying the branch at all).
 //!
-//! **Out of scope**: telescoping, hypergeometric terms and Gosper's algorithm (a later
-//! step). A term this doesn't recognize (`sin(k)`, `1/k`, `k^k`, two factors that both use
-//! the index like `k*k` instead of `k^2`) is can't tell, not `None`: not
+//! - P(k)·rᵏ for a polynomial P, and rational functions of k that telescope
+//!   (`sums/rational.rs`).
+//!
+//! **Out of scope**: repeated roots (1/k²), logarithms, hypergeometric terms and Gosper's
+//! algorithm. A term this doesn't recognize (`sin(k)`, `1/k`, `k^k`) is can't tell, not `None`: not
 //! finding a closed form here doesn't prove there isn't one (decision 4; a search that
 //! found nothing is "none found", not "none").
 //!
@@ -58,10 +60,12 @@
 //! (analysis.md, decision 1: a plot over x is a staircase), so the formula is in `floor(n)`,
 //! not n (`whole`): n(n + 1)/2 at n = 2.5 is 4.375, where the sum counts 1 + 2 = 3.
 
+mod rational;
+
 use crate::exact::{Integer, Rational};
 use crate::lang::cause::Cause;
 use crate::lang::expr::{
-    BinOp, Condition, Expr, Func, MAX_DEPTH, Rel, SumKind, Var, children, depth, free_vars, size,
+    BinOp, Condition, Constant, Expr, Func, MAX_DEPTH, Rel, SumKind, Var, children, depth, free_vars, size,
 };
 use crate::lang::number::Number;
 use crate::lang::verdict::Verdict;
@@ -364,16 +368,28 @@ pub(crate) fn closed_form(f: &Expr, var: &Var, lo: &Expr, hi: &Expr) -> Verdict<
         return Verdict::CantTell(Cause::SumTooManyTerms { terms: terms.len(), most: MAX_TERMS }.into());
     }
     let mut pieces = Vec::with_capacity(terms.len());
+    // the terms of no shape above: they may telescope together
+    let mut others = Vec::new();
     for term in &terms {
         let Some((coef, shape)) = split_term(term, var) else {
-            let term = Box::new(term.clone());
-            return Verdict::CantTell(Cause::SumNoClosedForm { term, max_power: MAX_POWER }.into());
+            match rational::weighted_sum(term, var, first, last) {
+                Some(found) => pieces.push(found),
+                None => others.push(term.clone()),
+            }
+            continue;
         };
         pieces.push(match shape {
             TermShape::Constant => coefficient(coef, count(first, last)),
             TermShape::Power(p) => coefficient(coef, power_sum(p, first, last)),
             TermShape::Geometric(r) => geometric_sum(coef, r, first, last),
         });
+    }
+    if let Some(term) = others.first().cloned() {
+        let Some(found) = rational::telescoping(&sum_all(others), var, first, last) else {
+            let term = Box::new(term);
+            return Verdict::CantTell(Cause::SumNoClosedForm { term, max_power: MAX_POWER }.into());
+        };
+        pieces.push(found);
     }
     Verdict::exact(empty_range_cut(lo, hi, sum_all(pieces)))
 }

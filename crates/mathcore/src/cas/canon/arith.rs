@@ -461,6 +461,7 @@ pub(super) fn divide(s: &Canon, q: &Rational) -> Option<Canon> {
 /// that can be undone exactly (see `distribute`).
 pub(super) fn from_term(mut c: Number, mut factors: SortedMap<Atom, i64>) -> Option<Canon> {
     merge_positive_power_bases(&mut c, &mut factors)?;
+    group_roots(&mut c, &mut factors)?;
     // (√m)^k = m^⌊k/2⌋ · √m^(k mod 2): √2·√2 is 2, 1/√2 is √2/2 (C4)
     let radicals: Vec<(Atom, Rational, i64)> = factors
         .iter()

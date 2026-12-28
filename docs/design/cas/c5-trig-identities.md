@@ -203,3 +203,11 @@ not an `is_root`, which the integrator asks. Three things follow:
 Release, 40 deep, µs, before → after: `sqrt(1 + …)` 346 → 355, `(1 + …)^(1/2)` 450 → 471,
 `cbrt(1 + …)` 123 → 127, `(1 + …)^(1/3)` 422 → 477, `sqrt((…)^3)` 2872 → 2990,
 `((…)^3)^(1/2)` 244000 → 4600.
+
+## Quotients of a pair, as built (2026-12-28, round 35 C4)
+
+`identities/quotient.rs`: term by term, the even powers of one function written by the other
+(both ways), `Poly`'s gcd taken out, kept when the term is shorter, with no more terms above
+and below together (a 1 below counts none) and no higher degree. The cancelled factor is a
+condition by the usual machinery. A 0 below (`cos(x)^2/0`) is left alone. Not cancelled: a
+top that isn't a polynomial in one of the pair, as `cos(x)^3/(1 - sin(x))`.

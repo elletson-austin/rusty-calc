@@ -186,7 +186,7 @@ fn square_roots_of_fractions_are_exact() {
     assert_eq!(s("sqrt(2)^3"), "2*sqrt(2)");
     assert_eq!(s("sqrt(12)/4"), "sqrt(3)/2");
     // different radicals stay apart (√x² is |x|, not x: untouched)
-    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(2)*sqrt(3)");
+    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(6)");
     // (sqrt(x))² is x, where x ≥ 0 (C5)
     assert_eq!(s("sqrt(x)^2"), "x {x ≥ 0}");
     // the sign of a + b√m is known exactly, so these guards are decided
@@ -704,4 +704,98 @@ fn one_to_any_real_power_is_one() {
     ] {
         assert_eq!(s(written), result, "{written}");
     }
+}
+
+// ---- trig of inverse trig (round 35, C1) ----
+
+#[test]
+fn trig_of_inverse_trig_is_written_out() {
+    assert_eq!(s("sin(asin(x))"), "x {-1 ≤ x ≤ 1}");
+    assert_eq!(s("sin(acos(x))"), "sqrt(-x^2 + 1)");
+    assert_eq!(s("sin(atan(x))"), "x/sqrt(x^2 + 1)");
+    assert_eq!(s("cos(asin(x))"), "sqrt(-x^2 + 1)");
+    assert_eq!(s("cos(acos(x))"), "x {-1 ≤ x ≤ 1}");
+    assert_eq!(s("cos(atan(x))"), "1/sqrt(x^2 + 1)");
+    assert_eq!(s("tan(asin(x))"), "x/sqrt(-x^2 + 1)");
+    assert_eq!(s("tan(acos(x))"), "sqrt(-x^2 + 1)/x");
+    assert_eq!(s("tan(atan(x))"), "x");
+    // what disappeared must still be defined, said once
+    assert_eq!(s("sin(acos(x)) - sin(acos(x))"), "0 {-1 ≤ x ≤ 1}");
+    assert_eq!(s("cos(asin(sqrt(x)))"), "sqrt(-x + 1) {x ≥ 0}");
+    assert_eq!(s("tan(acos(x)) - tan(acos(x))"), "0 {x ≠ 0}{-1 ≤ x ≤ 1}");
+    assert_eq!(s("tan(atan(ln(x)))"), "ln(x)");
+    assert_eq!(s("tan(atan(ln(x))) - ln(x)"), "0 {x > 0}");
+    // with i, and what's out, stays as written
+    assert_eq!(s("sin(atan(i*x))"), "sin(atan(i*x))");
+    assert_eq!(s("sin(2*atan(x))"), "sin(2*atan(x))");
+    assert_eq!(s("asin(sin(x))"), "asin(sin(x))");
+}
+
+/// Two of the forms write u twice, so past 40 nodes the call stays.
+#[test]
+fn trig_of_a_big_inverse_stays() {
+    let big = (1..=12).map(|k| format!("x^{k}")).collect::<Vec<_>>().join(" + ");
+    assert!(s(&format!("sin(atan({big}))")).starts_with("sin(atan("));
+}
+
+// ---- angles at pi/12 (round 35, C2) ----
+
+#[test]
+fn trig_at_multiples_of_pi_over_12() {
+    assert_eq!(s("sin(pi/12)"), "(sqrt(6) - sqrt(2))/4");
+    assert_eq!(s("cos(pi/12)"), "(sqrt(2) + sqrt(6))/4");
+    assert_eq!(s("sin(5*pi/12)"), "(sqrt(2) + sqrt(6))/4");
+    assert_eq!(s("tan(pi/12)"), "2 - sqrt(3)");
+    assert_eq!(s("tan(5*pi/12)"), "sqrt(3) + 2");
+    assert_eq!(s("sec(pi/12)"), "sqrt(6) - sqrt(2)");
+    assert_eq!(s("csc(pi/12)"), "sqrt(2) + sqrt(6)");
+    assert_eq!(s("atan(2 - sqrt(3))"), "pi/12");
+    assert_eq!(s("asin((sqrt(6) - sqrt(2))/4)"), "pi/12");
+    assert_eq!(s("asin(sqrt(6)/4 - sqrt(2)/4)"), "pi/12");
+    assert_eq!(s("acos((sqrt(2) - sqrt(6))/4)"), "7*pi/12");
+    assert_eq!(s("atan(-2 - sqrt(3))"), "-5*pi/12");
+    // a pair of surds is written with the positive one first; no other sum changes
+    assert_eq!(s("1 - sqrt(2)"), "1 - sqrt(2)");
+    assert_eq!(s("sqrt(2) - sqrt(3)"), "sqrt(2) - sqrt(3)");
+    assert_eq!(s("sqrt(3) - sqrt(5) - 1"), "sqrt(3) - sqrt(5) - 1");
+    assert_eq!(s("x - sqrt(2)"), "x - sqrt(2)");
+    assert_eq!(s("pi - 4"), "pi - 4");
+}
+
+// ---- one root per index (round 35, C3) ----
+
+#[test]
+fn numeric_roots_have_one_form() {
+    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(6)");
+    assert_eq!(s("sqrt(6)/sqrt(2)"), "sqrt(3)");
+    for grouped in ["3^(1/3)*sqrt(3)*12^(1/3)", "3^(1/3)*(sqrt(3)*12^(1/3))", "(3^(1/3)*12^(1/3))*sqrt(3)"] {
+        assert_eq!(s(grouped), "3*2^(2/3)*3^(1/6)", "{grouped}");
+    }
+    assert_eq!(s("10^(1/3)*4^(1/3)"), "2*5^(1/3)");
+    for same in ["12^(1/3)", "18^(1/3)", "sqrt(6)"] {
+        assert_eq!(s(same), same);
+    }
+    assert_eq!(s("2^(1/3)/3^(1/3)"), "18^(1/3)/3");
+    // what's out stays
+    assert_eq!(s("cbrt(2)*cbrt(3)"), "cbrt(2)*cbrt(3)");
+    assert_eq!(s("sqrt(2)*2^x"), "2^(x + 0.5)");
+    assert_eq!(s("sqrt(2)*sqrt(pi)"), "sqrt(2)*sqrt(pi)");
+    // a power with letters takes its own prime, however it was grouped
+    assert_eq!(s("sqrt(2)*sqrt(3)*2^x"), s("sqrt(6)*2^x"));
+}
+
+// ---- quotients of a pair cancel as a whole (round 35, C4) ----
+
+#[test]
+fn a_quotient_of_a_pair_cancels() {
+    assert_eq!(s("cos(x)^2/(1 - sin(x))"), "sin(x) + 1 {sin(x) - 1 ≠ 0}");
+    assert_eq!(s("sin(x)^2/(1 + cos(x))"), "-cos(x) + 1 {cos(x) + 1 ≠ 0}");
+    assert_eq!(s("tan(x)^2/(sec(x) - 1)"), "sec(x) + 1 {sec(x) - 1 ≠ 0}");
+    assert_eq!(s("cot(x)^2/(csc(x) + 1)"), "csc(x) - 1 {csc(x) + 1 ≠ 0}");
+    assert_eq!(s("sinh(x)^2/(cosh(x) - 1)"), "cosh(x) + 1 {cosh(x) - 1 ≠ 0}");
+    assert_eq!(s("x + cos(x)^2/(1 - sin(x))"), "x + sin(x) + 1 {sin(x) - 1 ≠ 0}");
+    // nothing shared, two arguments, or not a polynomial in one of the pair: as written
+    assert_eq!(s("sin(x)/(1 - cos(x))"), "-sin(x)/(cos(x) - 1)");
+    assert_eq!(s("cos(x)^2/(1 - sin(y))"), "-cos(x)^2/(sin(y) - 1)");
+    assert_eq!(s("cos(x)^3/(1 - sin(x))"), "-cos(x)^3/(sin(x) - 1)");
 }

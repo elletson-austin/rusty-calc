@@ -404,3 +404,14 @@ flows keep the fixed rule.
   27 roots, 22 of them not there; now 5 and "can't tell".
 - **Curves of critical points or extrema** are said without f's values along them.
 
+## P(k)·r^k and telescoping sums, as built (2026-12-28, round 35 C5)
+
+`cas/sums/rational.rs`. P(k)·r^k: (r − 1)qⱼ = pⱼ + Σ_{i>j} C(i, j)(−1)^(i−j) qᵢ, and the sum
+is Q(N)·r^(N+1) − Q(L−1)·r^L; r = 1 is Faulhaber's formula, r = 0 stays a sum. Telescoping:
+the terms of no other shape together, over one denominator; the residues of each class of
+roots must add to 0, roots at most 32 apart, the lower bound an exact number past every root
+of every denominator as written.
+
+**Found, left.** `simplify` cancels inside a sum it keeps (older than this round):
+`sum((k - 1)/((k - 1)*k*(k + 1)), k, 1, n)` stays a sum, printed `sum(1/(k*(k + 1)), …)`, and
+that text, read back, has the closed form. The hole at k = 1 is lost in the first step.
