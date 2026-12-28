@@ -10,6 +10,7 @@
 
 pub(crate) mod adaptive;
 pub(crate) mod bounded;
+mod coefficient;
 pub(crate) mod compile;
 pub(crate) mod complex;
 mod complex_scalar;

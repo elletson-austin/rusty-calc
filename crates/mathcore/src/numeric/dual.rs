@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 
 use crate::cas::calculus::diff;
 use crate::lang::expr::{Expr, Func, Func2};
-use crate::numeric::compile::{Compiled, compile, eval_node};
+use crate::numeric::compile::{Compiled, Evaluate, compile, eval_node};
 use crate::numeric::scalar::{Scalar, apply, apply2};
 
 /// a + bε: `re` the value, `du` the derivative in the direction the inputs were seeded with.
@@ -125,6 +125,8 @@ impl Neg for Dual {
         Dual::of(-self.re, -self.du, self.moves)
     }
 }
+
+impl Evaluate for Dual {}
 
 impl Scalar for Dual {
     fn constant(x: f64) -> Dual {

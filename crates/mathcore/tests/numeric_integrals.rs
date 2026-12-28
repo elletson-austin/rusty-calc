@@ -1,7 +1,7 @@
 //! Numeric integrals that know their error (analysis.md): `estimate`, and infinite bounds in
 //! both rules.
 
-use mathcore::{Estimate, Expr, IntegralStop, Number, Verdict, compile, estimate, parse};
+use mathcore::{Estimate, Expr, IntegralStop, Number, Var, Verdict, compile, estimate, parse};
 
 const INF: f64 = f64::INFINITY;
 
@@ -36,10 +36,8 @@ fn number(x: f64) -> Box<Expr> {
 
 /// ∫ of `f` (in t) from `lo` to `hi`, which may be infinite.
 fn over(f: &str, lo: f64, hi: f64) -> Expr {
-    let Expr::Integrate { f, var, .. } = parse(&format!("integrate({f}, t, 0, 1)")).unwrap() else {
-        panic!("an integral");
-    };
-    Expr::Integrate { f, var, lo: number(lo), hi: number(hi) }
+    // built, not parsed: parsing gives an integral the CAS can work out its closed form
+    Expr::Integrate { f: Box::new(parse(f).unwrap()), var: Var::literal("t"), lo: number(lo), hi: number(hi) }
 }
 
 #[test]
@@ -59,6 +57,7 @@ fn the_error_is_carried_through_the_expression() {
     right(found(&format!("1/{base}^2")), 1.0 / (i * i), 11);
     right(found("integrate(t, t, 0, integrate(abs(t), t, -1, 1))"), 0.5, 11);
     right(found("integrate(integrate(abs(s - t), s, 0, 1), t, 0, 1)"), 1.0 / 3.0, 9);
+    // 0 everywhere for some of the outer variables' values, which is no failure inside
     right(found("integrate(integrate(integrate(abs(s*t*u), s, 0, 1), t, 0, 1), u, 0, 1)"), 0.125, 9);
 }
 
@@ -68,26 +67,31 @@ fn cancelling_digits_are_lost_and_said_to_be() {
     let big = found(&format!("10^15*{base} - 10^15*{base} + 1"));
     assert!(big.error > 0.1, "{big:?}");
     // cancellation inside the integrand
-    let inside = found("integrate(10^12 + sin(t) - 10^12, t, 0, 1)");
+    let inside = found("integrate(abs(t + 10^12) - 10^12, t, 0, 1)");
     assert!(inside.error > 1e-5, "{inside:?}");
-    right(inside, 1.0 - 1f64.cos(), 2);
+    right(inside, 0.5, 2);
 }
 
 #[test]
 fn a_condition_nearer_than_the_error_is_undecided() {
     // ∫₋₁¹ |t| is 1, to within its error: which side of 1 isn't known
     let base = "integrate(abs(t), t, -1, 1)";
-    assert_eq!(stop(&format!("piecewise({base} < 1: 2, 3)")), IntegralStop::Undecided);
-    right(found(&format!("piecewise({base} < 2: 2, 3)")), 2.0, 12);
+    assert_eq!(stop(&format!("{{{base} < 1: 2, 3}}")), IntegralStop::Undecided);
+    right(found(&format!("{{{base} < 2: 2, 3}}")), 2.0, 12);
 }
 
 #[test]
 fn an_integral_that_does_not_settle_stops_the_whole_value() {
-    assert!(matches!(stop("integrate(1/t, t, -1, 1)"), IntegralStop::NotSettling(at) if at.abs() < 1e-6));
+    assert!(
+        matches!(stop("integrate(abs(1/t), t, -1, 1)"), IntegralStop::NotSettling(at) if at.abs() < 1e-6)
+    );
     assert!(matches!(stop("2 + 0*integrate(abs(1/t), t, -1, 1)"), IntegralStop::NotSettling(_)));
-    assert!(matches!(stop("integrate(integrate(1/s, s, -t, t), t, 1, 2)"), IntegralStop::NotSettling(_)));
-    assert!(matches!(stop("integrate(sqrt(t), t, -1, 1)"), IntegralStop::Undefined(_)));
-    assert_eq!(stop("integrate(0*floor(t), t, 0, 1)"), IntegralStop::AllZero);
+    assert!(matches!(
+        stop("integrate(integrate(abs(1/s), s, -t, t), t, 1, 2)"),
+        IntegralStop::NotSettling(_)
+    ));
+    assert!(matches!(stop("integrate(sqrt(t)*abs(t), t, -1, 1)"), IntegralStop::Undefined(_)));
+    assert_eq!(stop("integrate({t < 2: 0, 1}, t, 0, 1)"), IntegralStop::AllZero);
     assert_eq!(stop("integrate(sin(1000000000*abs(t)), t, 0, 1)"), IntegralStop::TooCostly);
 }
 
@@ -135,7 +139,7 @@ fn infinite_bounds_in_the_fixed_rule() {
 #[test]
 fn a_pole_as_a_bound_is_not_infinity() {
     for bound in ["1/0", "-ln(0)", "1/x"] {
-        let f = compile(&parse(&format!("integrate(e^(-t), t, 0, {bound})")).unwrap(), &["x"]).unwrap();
+        let f = compile(&parse(&format!("integrate(abs(e^(-t)), t, 0, {bound})")).unwrap(), &["x"]).unwrap();
         assert!(f.eval(&[0.0]).is_nan(), "{bound}: {}", f.eval(&[0.0]));
     }
 }

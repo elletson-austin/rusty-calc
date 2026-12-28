@@ -16,7 +16,7 @@ info: sin(pi/6) = 0.5
 error: diff() needs a variable when the expression has variables x, y: write diff(f, x)
 error: Unexpected character '$' (at position 2)
 info: 1/3 = 1/3
-info: integrate(exp(-t^2), t, 0, 1) = 0.7468241328
+info: integrate(exp(-t^2), t, 0, 1) ≈ 0.7468241328
 info: x^0 + 0*y = 1
 info: Added the Lorenz attractor.
 info: The Lorenz attractor is already running.

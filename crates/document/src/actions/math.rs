@@ -11,7 +11,7 @@ use super::*;
 /// Work out the calculus in an expression. The value is the result text.
 ///
 /// `show diff(x^2*y, x)` → `2*x*y`
-/// `show integrate(t^2, t, 0, 3)` → `≈ 9`  (no variables left, so it's evaluated)
+/// `show integrate(t^2, t, 0, 3)` → `9`  (no variables left, so it's evaluated)
 ///
 /// A value worked out with a numeric integral is marked `≈` and has only the digits its
 /// estimated error supports, or is "can't tell" with why (analysis.md).

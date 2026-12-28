@@ -3144,3 +3144,61 @@ fn integrals_to_infinity_of_hostile_shapes_are_bounded() {
         }
     }
 }
+
+/// The answer of a numeric integral's estimate, or why it has none.
+fn estimated(text: &str) -> String {
+    let e = match parse(text) {
+        Ok(e) => e,
+        Err(e) => return e.to_string(),
+    };
+    match mathcore::estimate(&e, mathcore::mentions(&e, mathcore::Constant::I)) {
+        Ok(Some(mathcore::Verdict::Found(found))) => format!("{}", found.value.value.re),
+        Ok(Some(mathcore::Verdict::CantTell(why))) => why.cause.to_string(),
+        Ok(Some(mathcore::Verdict::None(proof))) => proof.to_string(),
+        Ok(None) => "no integral".to_string(),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn a_numeric_integral_with_its_error_stops_at_its_limits() {
+    for text in [
+        "integrate(1/t, t, -1, 1)",
+        "integrate(sin(1000000000*abs(t)), t, 0, 1)",
+        "integrate(floor(1000000*t), t, 0, 1)",
+        "sum(integrate(abs(t)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(e^(-s*t*u)*abs(s - t - u), s, 0, 1), t, 0, 1), u, 0, 1)",
+        "integrate(integrate(integrate(1/(s + t + u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1)",
+        "integrate(besselJ(1000, 999*t)*polygamma(50, -t), t, -1000, 1000)",
+    ] {
+        let said = on_small_stack(120, move || estimated(text));
+        assert!(!said.is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn deep_expressions_estimate_their_error_on_a_small_stack() {
+    // integrals in bounds, one inside the next: they add to the cost, so only depth stops them
+    let bounds = deepest_accepted(|n| {
+        let mut text = "1".to_string();
+        for _ in 0..n {
+            text = format!("integrate(abs(t) + 1, t, 0, {text}/2)");
+        }
+        text
+    });
+    // a deep integrand, under three integrals, over ℝ and over ℂ
+    let deep = |inside: &'static str| {
+        deepest_accepted(move |n| {
+            let mut f = inside.to_string();
+            for _ in 0..n {
+                f = format!("sqrt({f} + 1)");
+            }
+            format!("integrate(integrate(integrate({f}, s, 0, 1), t, 0, 1), u, 0, 1)")
+        })
+    };
+    for text in [bounds, deep("abs(s*t*u)"), deep("abs(s*t*u)*i")] {
+        let said = on_small_stack(300, move || estimated(&text));
+        assert!(!said.is_empty());
+    }
+}

@@ -21,8 +21,8 @@ use crate::lang::expr::{
 };
 use crate::lang::number::Number;
 
+use crate::numeric::coefficient::coefficient_over;
 use crate::numeric::complex::Complex;
-use crate::numeric::dual::Dual;
 use crate::numeric::quadrature::{GAUSS_LEGENDRE_64, NODE_COUNT, Unbounded};
 use crate::numeric::root_sum::{Range, RootSumNode, eval_root_sum, lower_root_sum, root_sum_cost};
 use crate::numeric::scalar::Scalar;
@@ -378,63 +378,6 @@ fn lower_checks(
     Ok(checks)
 }
 
-/// c·u / (d·v) with c and d exact, as Canon writes a coefficient (`n*y^18/d`), when c or
-/// d alone is past f64's range: (c/d)·u / v, the quotient worked out exactly first, so it
-/// isn't ∞/∞. `None` otherwise, to round each number as written.
-fn coefficient_over(op: BinOp, a: &Expr, b: &Expr) -> Option<(Expr, Expr)> {
-    if op != BinOp::Div {
-        return None;
-    }
-    let (Number::Exact(c), Number::Exact(d)) = (leading_number(a)?, leading_number(b)?) else {
-        return None;
-    };
-    if c.to_f64().is_finite() && d.to_f64().is_finite() {
-        return None;
-    }
-    let quotient = Number::Exact(c.checked_div(d)?);
-    Some((with_leading_number(a, quotient), with_leading_number(b, Number::int(1))))
-}
-
-/// The number a product starts with: e itself, or the leftmost factor of a · b · ….
-fn leading_number(e: &Expr) -> Option<&Number> {
-    match e {
-        Expr::Num(n) => Some(n),
-        Expr::Bin(BinOp::Mul, a, _) => leading_number(a),
-        Expr::Const(_)
-        | Expr::Var(_)
-        | Expr::Neg(_)
-        | Expr::Bin(..)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => None,
-    }
-}
-
-/// e with `leading_number(e)` replaced by n.
-fn with_leading_number(e: &Expr, n: Number) -> Expr {
-    match e {
-        Expr::Bin(BinOp::Mul, a, b) => Expr::bin(BinOp::Mul, with_leading_number(a, n), (**b).clone()),
-        Expr::Num(_)
-        | Expr::Const(_)
-        | Expr::Var(_)
-        | Expr::Neg(_)
-        | Expr::Bin(..)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => Expr::Num(n),
-    }
-}
-
 impl Compiled {
     #[must_use]
     pub fn inputs(&self) -> &[String] {
@@ -492,7 +435,6 @@ pub(super) trait Evaluate: Scalar {
 
 impl Evaluate for f64 {}
 impl Evaluate for Complex {}
-impl Evaluate for Dual {}
 impl Evaluate for Range {}
 
 /// `slots` is scratch space: integrals write their variable into their own slot.
@@ -676,83 +618,6 @@ fn passes<S: Evaluate>(check: &Check, slots: &mut [S]) -> bool {
     }
 }
 
-fn node_cost(node: &Node) -> f64 {
-    cost_with(node, NODE_COUNT as f64)
-}
-
-/// What one sample of an integrand costs the adaptive rule: its nodes, an integral inside
-/// counting none of its samples (it counts its own).
-pub(super) fn work_per_sample(f: &Node) -> f64 {
-    cost_with(f, 0.0)
-}
-
-/// The nodes one evaluation visits, an integral's integrand `samples` times.
-fn cost_with(node: &Node, samples: f64) -> f64 {
-    let node_cost = |n: &Node| cost_with(n, samples);
-    let check_cost = |c: &Check| check_cost(c, samples);
-    match node {
-        Node::Const(_) | Node::I | Node::Slot(_) => 1.0,
-        Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
-        // polygamma of a high order at negative x builds a polynomial (up to ~2 500 steps)
-        Node::Call2(Func2::Polygamma, a, b) => POLYGAMMA_COST + node_cost(a) + node_cost(b),
-        Node::Call2(Func2::BesselJ, a, b) => BESSEL_COST + node_cost(a) + node_cost(b),
-        Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max | Func2::Beta, a, b) => {
-            1.0 + node_cost(a) + node_cost(b)
-        }
-        Node::Integrate { f, lo, hi, .. } => 1.0 + node_cost(lo) + node_cost(hi) + samples * node_cost(f),
-        Node::RootSum(sum) => {
-            root_sum_cost(&sum.sum) + sum.atoms.iter().map(|a| node_cost(&a.node)).sum::<f64>()
-        }
-        // the term cap when the bounds move with the point (a short range costs less, the
-        // worst case is what counts)
-        Node::Sum { f, lo, hi, terms, .. } => {
-            let count = terms.unwrap_or(MAX_SUM_TERMS as f64);
-            1.0 + node_cost(lo) + node_cost(hi) + count * (1.0 + node_cost(f))
-        }
-        // every check may run, and one value
-        Node::Piecewise { pieces, otherwise } => {
-            let pieces: f64 = pieces.iter().map(|(check, value)| check_cost(check) + node_cost(value)).sum();
-            1.0 + pieces + otherwise.as_deref().map_or(0.0, node_cost)
-        }
-        Node::Guarded(value, checks) => 1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>(),
-    }
-}
-
-/// Whether there is an integral anywhere in the tree.
-pub(super) fn integral_within(node: &Node) -> bool {
-    match node {
-        Node::Integrate { .. } => true,
-        Node::Const(_) | Node::I | Node::Slot(_) => false,
-        Node::Neg(a) | Node::Call(_, a) => integral_within(a),
-        Node::Bin(_, a, b) | Node::Call2(_, a, b) => integral_within(a) || integral_within(b),
-        Node::RootSum(sum) => sum.atoms.iter().any(|a| integral_within(&a.node)),
-        Node::Sum { f, lo, hi, .. } => integral_within(f) || integral_within(lo) || integral_within(hi),
-        Node::Piecewise { pieces, otherwise } => {
-            pieces.iter().any(|(check, value)| check_integral(check) || integral_within(value))
-                || otherwise.as_deref().is_some_and(integral_within)
-        }
-        Node::Guarded(value, checks) => integral_within(value) || checks.iter().any(check_integral),
-    }
-}
-
-fn check_integral(check: &Check) -> bool {
-    match check {
-        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
-            integral_within(e)
-        }
-        Check::Compare(sides, _) => sides.iter().any(integral_within),
-    }
-}
-
-fn check_cost(check: &Check, samples: f64) -> f64 {
-    match check {
-        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
-            cost_with(e, samples)
-        }
-        Check::Compare(sides, _) => sides.iter().map(|side| cost_with(side, samples)).sum(),
-    }
-}
-
 /// `body` with each function call that uses no variable (`sin(1)`, `e^2` written `exp(2)`)
 /// worked out to its number, and whether `body` uses no variable at all. A root sum's body
 /// may hold only + − × ÷, whole powers and ln (`root_sum.rs`); a number is one, whatever
@@ -839,4 +704,81 @@ fn eval_compiled_root_sum<S: Evaluate>(compiled: &CompiledRootSum, slots: &mut [
         return S::root_sum(eval_root_sum(&compiled.sum, &reals(slots), &reals(&values)));
     }
     eval_root_sum(&compiled.sum, slots, &values)
+}
+
+fn node_cost(node: &Node) -> f64 {
+    cost_with(node, NODE_COUNT as f64)
+}
+
+/// What one sample of an integrand costs the adaptive rule: its nodes, an integral inside
+/// counting none of its samples (it counts its own).
+pub(super) fn work_per_sample(f: &Node) -> f64 {
+    cost_with(f, 0.0)
+}
+
+/// The nodes one evaluation visits, an integral's integrand `samples` times.
+fn cost_with(node: &Node, samples: f64) -> f64 {
+    let node_cost = |n: &Node| cost_with(n, samples);
+    let check_cost = |c: &Check| check_cost(c, samples);
+    match node {
+        Node::Const(_) | Node::I | Node::Slot(_) => 1.0,
+        Node::Neg(a) | Node::Call(_, a) => 1.0 + node_cost(a),
+        // polygamma of a high order at negative x builds a polynomial (up to ~2 500 steps)
+        Node::Call2(Func2::Polygamma, a, b) => POLYGAMMA_COST + node_cost(a) + node_cost(b),
+        Node::Call2(Func2::BesselJ, a, b) => BESSEL_COST + node_cost(a) + node_cost(b),
+        Node::Bin(_, a, b) | Node::Call2(Func2::Min | Func2::Max | Func2::Beta, a, b) => {
+            1.0 + node_cost(a) + node_cost(b)
+        }
+        Node::Integrate { f, lo, hi, .. } => 1.0 + node_cost(lo) + node_cost(hi) + samples * node_cost(f),
+        Node::RootSum(sum) => {
+            root_sum_cost(&sum.sum) + sum.atoms.iter().map(|a| node_cost(&a.node)).sum::<f64>()
+        }
+        // the term cap when the bounds move with the point (a short range costs less, the
+        // worst case is what counts)
+        Node::Sum { f, lo, hi, terms, .. } => {
+            let count = terms.unwrap_or(MAX_SUM_TERMS as f64);
+            1.0 + node_cost(lo) + node_cost(hi) + count * (1.0 + node_cost(f))
+        }
+        // every check may run, and one value
+        Node::Piecewise { pieces, otherwise } => {
+            let pieces: f64 = pieces.iter().map(|(check, value)| check_cost(check) + node_cost(value)).sum();
+            1.0 + pieces + otherwise.as_deref().map_or(0.0, node_cost)
+        }
+        Node::Guarded(value, checks) => 1.0 + node_cost(value) + checks.iter().map(check_cost).sum::<f64>(),
+    }
+}
+
+/// Whether there is an integral anywhere in the tree.
+pub(super) fn integral_within(node: &Node) -> bool {
+    match node {
+        Node::Integrate { .. } => true,
+        Node::Const(_) | Node::I | Node::Slot(_) => false,
+        Node::Neg(a) | Node::Call(_, a) => integral_within(a),
+        Node::Bin(_, a, b) | Node::Call2(_, a, b) => integral_within(a) || integral_within(b),
+        Node::RootSum(sum) => sum.atoms.iter().any(|a| integral_within(&a.node)),
+        Node::Sum { f, lo, hi, .. } => integral_within(f) || integral_within(lo) || integral_within(hi),
+        Node::Piecewise { pieces, otherwise } => {
+            pieces.iter().any(|(check, value)| check_integral(check) || integral_within(value))
+                || otherwise.as_deref().is_some_and(integral_within)
+        }
+        Node::Guarded(value, checks) => integral_within(value) || checks.iter().any(check_integral),
+    }
+}
+
+fn check_integral(check: &Check) -> bool {
+    match check {
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
+            integral_within(e)
+        }
+        Check::Compare(sides, _) => sides.iter().any(integral_within),
+    }
+}
+
+fn check_cost(check: &Check, samples: f64) -> f64 {
+    match check {
+        Check::NonZero(e) | Check::Defined(e) | Check::Integer(e) | Check::NotInteger(e) => {
+            cost_with(e, samples)
+        }
+        Check::Compare(sides, _) => sides.iter().map(|side| cost_with(side, samples)).sum(),
+    }
 }

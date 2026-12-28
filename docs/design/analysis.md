@@ -286,10 +286,15 @@ smooth lies under it.
   ends of value ± error round to; `≈ 0` where not one is shared, the value is within its
   error of 0 and the error is at most 1e-9. A value with no numeric integral prints as before
   (a definite integral that `show` gets from an antiderivative is one of those).
-- **Infinite bounds**, in both rules, by a change of variable. Adaptive: t = a + (1 − x)/x,
-  infinity at x = 0 where floating point is finest. Fixed rule: the same over half lines, and
-  t = x/(1 − x²) over ℝ (64 nodes, about 1e-8 for a Gaussian). Only an infinity written as
-  one counts (a constant or an input, under + − ×): 1/0 and ln(0) stay poles.
+- **Infinite bounds**, in both rules, by a change of variable. Adaptive: an infinite end
+  starts 1 past the finite one (past ±1 on the whole line), with t = a + (1 − x)/x there, so
+  that infinity is at x = 0 and a singularity at the finite end is met in t itself: floating
+  point is finest at 0 in both. Fixed rule (64 nodes): the same map over half lines, and
+  t = x/(1 − x²) over ℝ (about 1e-8 for a Gaussian). Only an infinity written as one counts
+  (a constant or an input, under + − ×): 1/0 and ln(0) stay poles.
+- **Tests**: `mathcore/tests/numeric_integrals.rs`, `numeric/adaptive.rs`'s own,
+  `document/tests/numeric_integrals.rs` (with the property: every printed digit of an
+  integral with a known value is right), two cases in `mathcore/tests/stress.rs`.
 
 Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5)` prints
 `inf`, and `integrate(sign(t - 0.50001), t, -1, 2)` prints `nan`: the antiderivative has a /0.

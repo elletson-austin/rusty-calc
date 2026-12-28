@@ -66,7 +66,7 @@ fn values_with_no_numeric_integral_print_as_before() {
 /// Whether every digit of `shown` (`≈ 1.25`) is a digit of `exact`, itself known to within
 /// `slack` of rounding.
 fn every_digit_is_right(shown: &str, exact: f64, slack: f64) -> bool {
-    let text = shown.strip_prefix("≈ ").expect("marked approximate");
+    let text = shown.strip_prefix("≈ ").unwrap_or_else(|| panic!("not marked approximate: {shown}"));
     if text == "0" {
         return exact.abs() <= 1e-9;
     }
@@ -94,10 +94,10 @@ fn known() -> impl Strategy<Value = (String, f64, f64)> {
                 half(b).abs() + half(a).abs(),
             )
         }),
-        // a jump
+        // a jump (`sign` has an antiderivative, so it wouldn't be worked out numerically)
         (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {
             let at = |x: f64| (x - c).abs();
-            (format!("integrate(sign(t - {c}), t, {a}, {b})*abs(1)"), at(b) - at(a), at(b) + at(a))
+            (format!("integrate({{t < {c}: -1, 1}}, t, {a}, {b})"), at(b) - at(a), at(b) + at(a))
         }),
         // an integrable singularity
         (bounds.clone(), c.clone()).prop_map(|((a, b), c)| {

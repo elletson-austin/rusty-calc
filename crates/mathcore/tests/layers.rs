@@ -134,13 +134,15 @@ const TOP_EXEMPT: [(&str, &str); 0] = [];
 const FEATURES: [&str; 9] =
     ["constrained", "critical", "definitions", "derivatives", "maps", "matrix", "plot", "types", "vectors"];
 
-const NUMERIC_RANKS: [(&str, u32); 24] = [
+const NUMERIC_RANKS: [(&str, u32); 27] = [
     ("grid", 1),
     ("iterate", 1),
     ("ticks", 1),
     ("random", 1),
     ("special", 1),
     ("quadrature", 1),
+    ("coefficient", 1),
+    ("adaptive", 4),
     ("contours", 2),
     ("scalar", 2),
     ("complex", 3),
@@ -149,6 +151,7 @@ const NUMERIC_RANKS: [(&str, u32); 24] = [
     ("root_sum", 5),
     ("compile", 6),
     ("dual", 7),
+    ("bounded", 7),
     ("find_constrained", 8),
     ("find_critical", 7),
     ("find_space", 8),

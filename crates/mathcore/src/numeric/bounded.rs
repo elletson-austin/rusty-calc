@@ -336,8 +336,8 @@ fn note<V: Plain>(slots: &mut [Bounded<V>], stop: IntegralStop) {
     slots[0].stop = slots[0].stop.or(Some(stop));
 }
 
-/// A range in the rule's own variable x: t = x, or with an infinite end x in (0, 1] (or
-/// [−1, 1] for the whole line), infinity at x = 0, where floating point is finest.
+/// A piece of a range in the rule's own variable x: t = x, or with an infinite end x in
+/// (0, 1], infinity at x = 0, where floating point is finest.
 #[derive(Debug, Clone, Copy)]
 enum Range {
     Finite,
@@ -345,7 +345,21 @@ enum Range {
     Above(f64),
     /// (−∞, b]: t = b − (1 − x)/x.
     Below(f64),
-    Line,
+}
+
+/// The pieces of [lo, hi], lo < hi. An infinite end starts 1 past the finite one (past ±1 on
+/// the whole line), so that what is singular at the finite end is met in t itself, where
+/// floating point is fine enough.
+fn pieces(lo: f64, hi: f64) -> Vec<(Range, f64, f64)> {
+    let finite = |a: f64, b: f64| (Range::Finite, a, b);
+    let above = |a: f64| (Range::Above(a), 0.0, 1.0);
+    let below = |b: f64| (Range::Below(b), 0.0, 1.0);
+    match (lo.is_finite(), hi.is_finite()) {
+        (true, true) => vec![finite(lo, hi)],
+        (true, false) => vec![finite(lo, lo + 1.0), above(lo + 1.0)],
+        (false, true) => vec![below(hi - 1.0), finite(hi - 1.0, hi)],
+        (false, false) => vec![below(-1.0), finite(-1.0, 1.0), above(1.0)],
+    }
 }
 
 impl Range {
@@ -354,7 +368,6 @@ impl Range {
             Range::Finite => x,
             Range::Above(a) => a + (1.0 - x) / x,
             Range::Below(b) => b - (1.0 - x) / x,
-            Range::Line => (1.0 - x.abs()) / x.abs() * x.signum(),
         }
     }
 
@@ -362,11 +375,11 @@ impl Range {
     fn weighted(self, x: f64, y: f64) -> f64 {
         match self {
             Range::Finite => y,
-            Range::Above(_) | Range::Below(_) | Range::Line => {
+            Range::Above(_) | Range::Below(_) => {
                 if y == 0.0 {
                     0.0
                 } else {
-                    y / x.abs() / x.abs()
+                    y / x / x
                 }
             }
         }
@@ -375,26 +388,18 @@ impl Range {
     /// Where the first pieces end, in x. With an infinite end: equal parts of x, and the x of
     /// every scale of t, from the finite end and from 0.
     fn points(self, lo: f64, hi: f64, fineness: Fineness) -> Vec<f64> {
-        let origin = match self {
+        // the finite end, as a distance in the direction of infinity
+        let a = match self {
             Range::Finite => return breakpoints(lo, hi, fineness),
-            Range::Above(a) => Some(a),
-            Range::Below(b) => Some(-b),
-            Range::Line => None,
+            Range::Above(a) => a,
+            Range::Below(b) => -b,
         };
-        // distances from the finite end (or from 0), in the direction of infinity
-        let a = origin.unwrap_or(0.0);
-        let mut distances: Vec<f64> = fineness.scales().collect();
+        let mut distances = vec![-a];
         for scale in fineness.scales() {
-            distances.extend([scale - a, -scale - a]);
+            distances.extend([scale, scale - a, -scale - a]);
         }
-        distances.push(-a);
         let mut points = breakpoints(0.0, 1.0, fineness);
         points.extend(distances.into_iter().filter(|d| *d > 0.0).map(|d| 1.0 / (1.0 + d)));
-        if let Range::Line = self {
-            let mirrored: Vec<f64> = points.iter().map(|x| -x).collect();
-            points.extend(mirrored);
-            return ordered(points, -1.0, 1.0);
-        }
         ordered(points, 0.0, 1.0)
     }
 }
@@ -412,25 +417,37 @@ where
     }
     let turned = from > to;
     let [lo, hi] = if turned { [to, from] } else { [from, to] };
-    let range = match (lo.is_finite(), hi.is_finite()) {
-        (true, true) => Range::Finite,
-        (true, false) => Range::Above(lo),
-        (false, true) => Range::Below(hi),
-        (false, false) => Range::Line,
-    };
-    let (value, mut error) = if lo == hi {
-        (Complex::new(0.0, 0.0), 0.0)
-    } else {
-        match adaptive_over(f, slot, range, [lo, hi], slots) {
-            Ok(found) => (found.value, found.error),
-            Err(failure) => {
-                if let Some(stop) = stop_of(failure, range) {
-                    note(slots, stop);
+    let (mut value, mut error) = (Complex::new(0.0, 0.0), 0.0);
+    if lo != hi {
+        let mut zeros = None;
+        let mut seen = false;
+        for (range, a, b) in pieces(lo, hi) {
+            if a == b {
+                continue;
+            }
+            match adaptive_over(f, slot, range, [a, b], slots) {
+                Ok(found) => {
+                    value = value + found.value;
+                    error += found.error;
+                    seen = true;
                 }
-                return Bounded::undefined();
+                Err(Failure::AllZero) => zeros = Some(Failure::AllZero),
+                Err(failure) => {
+                    if let Some(stop) = stop_of(failure, range) {
+                        note(slots, stop);
+                    }
+                    return Bounded::undefined();
+                }
             }
         }
-    };
+        // 0 at every point of every piece. Inside another integral that is no failure: an
+        // integrand may well be 0 for some value of the outer variable (s·t at t = 0), and
+        // if it is for all of them, the outer one says so.
+        if !seen && zeros.is_some() && slots[0].error == 0.0 {
+            note(slots, IntegralStop::AllZero);
+            return Bounded::undefined();
+        }
+    }
     // an end that is only known so far moves the integral by f there, for that far
     for end in ends {
         if end.error > 0.0 && end.value().is_finite() {
