@@ -7,7 +7,8 @@
 use std::cmp::Ordering;
 
 use super::definite::{
-    antiderivative_for, conditions_of, defined_everywhere, inverse_values, on_interval, without_root_sums,
+    Prospect, antiderivative_for, conditions_of, defined_everywhere, inverse_values, on_interval, prospect,
+    without_root_sums,
 };
 use super::{Integrated, depends_on, mul, poly_in, rational, sqrt_of};
 use crate::cas::calculus::{diff, substitute};
@@ -15,13 +16,12 @@ use crate::cas::enclose::{self, Fail};
 use crate::cas::isolate::isolate;
 use crate::cas::simplify::simplify;
 use crate::exact::{Integer, Interval, Precision, Rational};
-use crate::lang::cause::{Cause, Part};
 use crate::lang::error::MathError;
 use crate::lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars, infinite_bound, mentions, size,
 };
 use crate::lang::number::Number;
-use crate::lang::verdict::{Proof, Verdict};
+use crate::lang::verdict::Verdict;
 
 /// The most points an interval is split at.
 const MAX_POINTS: usize = 32;
@@ -49,7 +49,8 @@ type Antiderivative = Result<Verdict<Integrated>, MathError>;
 /// of f or F may fail and where a floor, ceil, sign or |·| of f changes, each of those
 /// written as what it is on the piece. `own` is F for f itself, if it was already asked
 /// for. Diverges when one piece does; the sum when every piece converges; `None` when there
-/// is nothing to split or rewrite, or the points can't be put in order.
+/// is nothing to split or rewrite, the points can't be put in order or a piece that matters
+/// isn't decided.
 pub(super) fn split(
     f: &Expr,
     own: Option<Antiderivative>,
@@ -108,44 +109,45 @@ pub(super) fn split(
     {
         return None;
     }
-    Some(sum(&parts, t, lo, hi))
+    sum(&parts, t)
 }
 
-fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
-    let mut total = Vec::new();
-    let (mut diverges, mut undefined, mut unknown) = (false, false, None);
-    for (f, antiderivative, a, b) in parts {
-        // a piece the integrand has no value on makes it no integral at all
-        undefined |= !has_value_between(f, t, a, b);
-        match on_interval(f, &mut || antiderivative.clone(), t, a, b) {
-            Verdict::Found(found) => total.push(found.value),
-            Verdict::None(_) => diverges = true,
-            Verdict::CantTell(why) => unknown = Some(why),
+/// The pieces' answer, `None` when they give none. A proof of continuity is the dear part
+/// (some 100 ms beside a pole), so each piece's ends are read first: only those that can
+/// diverge are proven, up to the first that does; and nothing more when some end can't be
+/// read, or some piece isn't shown continuous.
+fn sum(parts: &[(Expr, Antiderivative, Expr, Expr)], t: &str) -> Option<Verdict<Expr>> {
+    // a piece the integrand has no value on makes it no integral at all
+    let undefined = !parts.iter().all(|(f, _, a, b)| has_value_between(f, t, a, b));
+    let prove = |(f, antiderivative, a, b): &(Expr, Antiderivative, Expr, Expr)| {
+        on_interval(f, &mut || antiderivative.clone(), t, a, b)
+    };
+    let prospects: Vec<Prospect> = parts.iter().map(|(_, found, a, b)| prospect(found, t, a, b)).collect();
+    let mut may_diverge: Vec<usize> =
+        (0..parts.len()).filter(|&i| prospects[i] == Prospect::MayDiverge).collect();
+    // an end piece first: it has one point to be proven beside, not two
+    may_diverge.sort_by_key(|&i| i != 0 && i + 1 != parts.len());
+    let mut unproven = false;
+    for part in may_diverge.into_iter().map(|i| &parts[i]) {
+        match prove(part) {
+            // one infinite piece is enough (there is no principal value)
+            Verdict::None(proof) => return (!undefined).then_some(Verdict::None(proof)),
+            Verdict::Found(_) | Verdict::CantTell(_) => unproven = true,
         }
     }
-    // one infinite piece is enough (there is no principal value)
-    if diverges && !undefined {
-        return Verdict::None(Proof::Diverges);
+    if unproven || prospects.contains(&Prospect::Hopeless) {
+        return None;
     }
-    let cant = || {
-        let bounds = Box::new([lo.clone(), hi.clone()]);
-        Verdict::CantTell(Cause::NotContinuous { part: Part::Integrand, bounds }.into())
-    };
-    if let Some(why) = unknown {
-        return Verdict::CantTell(why);
+    let mut total = Vec::new();
+    for part in parts {
+        let Verdict::Found(found) = prove(part) else { return None };
+        total.push(found.value);
     }
-    if diverges {
-        return cant();
-    }
-    let Some(exact) = total.into_iter().reduce(|a, b| Expr::bin(BinOp::Add, a, b)) else { return cant() };
+    let exact = total.into_iter().reduce(|a, b| Expr::bin(BinOp::Add, a, b))?;
     let exact = simplify(&exact).to_expr();
     let written = inverse_values(&exact);
     let exact = if written == exact { exact } else { simplify(&written).to_expr() };
-    if defined_everywhere(&exact) {
-        Verdict::exact(exact)
-    } else {
-        Verdict::CantTell(Cause::HoldsOnlyWhereDefined(Box::new(exact)).into())
-    }
+    defined_everywhere(&exact).then(|| Verdict::exact(exact))
 }
 
 // --- the points ------------------------------------------------------------------------

@@ -617,6 +617,12 @@ computed numerically and printed 9.4877…
 - **Left:** a pole at a root `isolate` and the factors don't give (1/(t⁵ + t − 1)), floor of
   what isn't inverted (floor(sin t)), cases, `max` and `min`, bounds with letters.
 
+The proof of a piece's continuity costs far more than its end limits (some 100 ms beside a
+pole), so the limits are read first: only a piece with an infinite end is proven on the way
+to divergence, the first that holds ends it, and an end that can't be read leaves the
+integral as it was with nothing proven. On 3000 random integrands, the ones now found to
+diverge take about 40 ms (0.5 s at worst), where before they were left in under 6 ms.
+
 ## Infinite bounds, as built (2026-12-27)
 
 `integrate(f, t, a, b)` takes `inf` and `-inf` as bounds: ∫₁^∞ 1/t² = 1, ∫₀^∞ e^(−t²) =

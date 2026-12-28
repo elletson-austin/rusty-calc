@@ -47,8 +47,8 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     }
     // across a singularity or a jump: piece by piece (`pieces`); else why the whole isn't
     match pieces::split(f, own, t, lo, hi) {
-        Some(found @ (Verdict::Found(_) | Verdict::None(_))) => found,
-        Some(Verdict::CantTell(_)) | None => whole,
+        Some(found) => found,
+        None => whole,
     }
 }
 
@@ -112,22 +112,11 @@ pub(super) fn on_interval(
     if !root_sums_continuous(&antiderivative, t, lo, hi) {
         return not_continuous(Part::RootSum);
     }
-    // f's conditions on t are proven above, and at an end where F is continuous they may
-    // fail (t/t from 0): F's guard keeps only those without t
-    let kept = match &antiderivative {
-        Expr::Guarded(value, conditions) => {
-            let without_t = |c: &&Condition| c.exprs().into_iter().all(|e| !depends_on(e, t));
-            Expr::guarded((**value).clone(), conditions.iter().filter(without_t).cloned().collect())
-        }
-        other => other.clone(),
-    };
+    let kept = guards_without(&antiderivative, t);
     // F at an end: put in where F is continuous there, else its limit from inside
-    let at = |bound: &Expr, other: &Expr| -> Result<Limit, MathError> {
-        if infinite_bound(bound).is_none() && (closed || defined_between(&rest, t, bound, bound)) {
-            substitute(&kept, t, bound).map(Limit::Value)
-        } else {
-            Ok(ends::limit(unguarded, t, bound, other))
-        }
+    let at = |bound: &Expr, other: &Expr| {
+        let put_in = infinite_bound(bound).is_none() && (closed || defined_between(&rest, t, bound, bound));
+        at_end(&kept, unguarded, put_in, t, bound, other)
     };
     let (at_hi, at_lo) = match (at(hi, lo), at(lo, hi)) {
         (Ok(at_hi), Ok(at_lo)) => (at_hi, at_lo),
@@ -148,6 +137,72 @@ pub(super) fn on_interval(
         Verdict::exact(exact)
     } else {
         Verdict::CantTell(Cause::HoldsOnlyWhereDefined(Box::new(exact)).into())
+    }
+}
+
+/// f's conditions on t are proven over the interval, and at an end where F is continuous
+/// they may fail (t/t from 0): F's guard keeps only those without t.
+fn guards_without(antiderivative: &Expr, t: &str) -> Expr {
+    match antiderivative {
+        Expr::Guarded(value, conditions) => {
+            let without_t = |c: &&Condition| c.exprs().into_iter().all(|e| !depends_on(e, t));
+            Expr::guarded((**value).clone(), conditions.iter().filter(without_t).cloned().collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// F at `bound`, the other end at `other`: `kept` with the bound put in, or `f`'s limit.
+fn at_end(
+    kept: &Expr,
+    f: &Expr,
+    put_in: bool,
+    t: &str,
+    bound: &Expr,
+    other: &Expr,
+) -> Result<Limit, MathError> {
+    if put_in { substitute(kept, t, bound).map(Limit::Value) } else { Ok(ends::limit(f, t, bound, other)) }
+}
+
+/// What F's two ends say of a piece before anything is proven of it, which costs far less
+/// than the proofs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Prospect {
+    /// F is infinite at an end: proven continuous, the piece diverges.
+    MayDiverge,
+    /// Both ends have a value: proven continuous, the piece converges.
+    Finite,
+    /// No F, or an end that can't be read: the piece stays undecided.
+    Hopeless,
+}
+
+pub(super) fn prospect(
+    antiderivative: &Result<Verdict<Integrated>, MathError>,
+    t: &str,
+    lo: &Expr,
+    hi: &Expr,
+) -> Prospect {
+    let Ok(Verdict::Found(found)) = antiderivative else { return Prospect::Hopeless };
+    let antiderivative = &found.value.result;
+    let unguarded = match antiderivative {
+        Expr::Guarded(value, _) => value,
+        other => other,
+    };
+    if jumps_in(unguarded, t) {
+        return Prospect::Hopeless;
+    }
+    let rest = without_root_sums(unguarded);
+    let kept = guards_without(antiderivative, t);
+    let at = |bound: &Expr, other: &Expr| {
+        let put_in = infinite_bound(bound).is_none() && defined_between(&rest, t, bound, bound);
+        at_end(&kept, unguarded, put_in, t, bound, other)
+    };
+    match (at(lo, hi), at(hi, lo)) {
+        (Ok(Limit::Infinite), _) | (_, Ok(Limit::Infinite)) => Prospect::MayDiverge,
+        (Ok(Limit::Value(_)), Ok(Limit::Value(_))) => Prospect::Finite,
+        (Ok(Limit::Value(_) | Limit::Unknown) | Err(_), Ok(Limit::Value(_) | Limit::Unknown) | Err(_)) => {
+            Prospect::Hopeless
+        }
     }
 }
 
