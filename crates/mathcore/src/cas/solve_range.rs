@@ -17,8 +17,9 @@ use crate::cas::join::{Family, in_order, same};
 use crate::cas::simplify::simplify;
 use crate::cas::solve::{Solutions, decided_simplified, judge, unguarded};
 use crate::cas::solve_preimage::numbers_reaching;
+use crate::cas::solve_spans::{End, Span, meet, order};
 use crate::exact::{Integer, Interval, Precision, Rational};
-use crate::lang::cause::SearchedRange;
+use crate::lang::cause::{Cause, SearchedRange};
 use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Condition, Expr, Rel, free_vars};
 use crate::lang::number::Number;
@@ -34,7 +35,9 @@ pub(crate) struct Range<'a> {
 /// `verdict` with only what lies in `range`. What isn't an answer stays as it is.
 pub(crate) fn in_range(verdict: Verdict<Solutions>, range: &Range<'_>) -> Result<Verdict<Solutions>> {
     let Verdict::Found(found) = verdict else { return Ok(verdict) };
-    let restricted = restricted(found.value, range)?;
+    let Some(restricted) = restricted(found.value, range)? else {
+        return Ok(Verdict::CantTell(Cause::RangeEndsNotProvable.into()));
+    };
     // the decimals are beside the roots that are listed now
     Ok(match judge(with_decimals(restricted)) {
         Verdict::None(Proof::Exhausted(_) | Proof::NotReal) => {
@@ -44,7 +47,8 @@ pub(crate) fn in_range(verdict: Verdict<Solutions>, range: &Range<'_>) -> Result
     })
 }
 
-fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
+/// `None` when roots and spans can't be put in order with the range's ends.
+fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Option<Solutions>> {
     s.within = Some(range.shown.clone());
     s.non_real.clear();
     s.unlisted_non_real = false;
@@ -55,9 +59,24 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
         let answer = std::mem::replace(&mut case.answer, placeholder);
         case.answer = in_range(answer, range)?;
     }
-    if let Some(conditions) = &mut s.everything {
+    if let Some(conditions) = s.everything.take() {
+        // all of the line is a span once cut; a set under other conditions stays as it is
+        if conditions.is_empty()
+            && let Some(span) = cut(&Span::LINE, range)
+        {
+            match span {
+                Some(span) => s.intervals.push(span),
+                None => return Ok(Some(s)),
+            }
+            if s.settle().is_some() {
+                return Ok(Some(s));
+            }
+            s.intervals.clear();
+        }
+        let mut conditions = conditions;
         conditions.push(between(Expr::var(&s.unknown), range));
-        return Ok(s);
+        s.everything = Some(conditions);
+        return Ok(Some(s));
     }
     let mut roots = Vec::new();
     for root in std::mem::take(&mut s.roots) {
@@ -86,7 +105,36 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
     }
     s.roots = smallest_first(roots);
     s.families = families;
-    Ok(s)
+    if s.intervals.is_empty() {
+        return Ok(Some(s));
+    }
+    let spans = std::mem::take(&mut s.intervals);
+    let cut: Option<Vec<Option<Span>>> = spans.iter().map(|span| cut(span, range)).collect();
+    if let Some(cut) = cut {
+        let mut there = s.clone();
+        there.intervals = cut.into_iter().flatten().collect();
+        // no span left: the roots stand as they are
+        if there.settle().is_some() {
+            return Ok(Some(there));
+        }
+    }
+    // one span alone can stay under its comparison and the range, undecided as they are
+    match spans.as_slice() {
+        [span] if s.roots.is_empty() => {
+            let x = s.unknown.clone();
+            s.everything = Some(vec![span.condition(&x), between(Expr::var(&x), range)]);
+            Ok(Some(s))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The part of `span` in the range, ends counting; the outer `None` when that isn't decided.
+fn cut(span: &Span, range: &Range<'_>) -> Option<Option<Span>> {
+    let end = |at: &Expr| Some(End { at: at.clone(), included: true });
+    // the range's own ends must be in order too
+    order(range.lo, range.hi)?;
+    meet(span, &Span { lo: end(range.lo), hi: end(range.hi) })
 }
 
 /// A listed root and an interval around it, when it has one: worked out once.

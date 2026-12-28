@@ -69,7 +69,10 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
         solved = true;
         // nothing listed with a parameter in it may be nothing only for most of its values
         // (a^x = 0 for a = 0), and then the whole list isn't known to be all
-        let nothing = found.roots.is_empty() && found.families.is_empty() && found.everything.is_none();
+        let nothing = found.roots.is_empty()
+            && found.families.is_empty()
+            && found.intervals.is_empty()
+            && found.everything.is_none();
         if nothing && free_vars(&factor).iter().any(|v| v != x) {
             return Ok(None);
         }
@@ -86,12 +89,12 @@ pub(crate) fn by_factors(top: &Canon, x: &str, conditions: &[Condition]) -> Stop
 }
 
 /// `solutions`, the roots of the factors with x, where each of `factors` (without x) isn't
-/// 0; `None` beside "every x", which no list of conditions says.
+/// 0; `None` beside "every x" or a span, which no list of conditions says.
 fn under_nonzero(mut solutions: Solutions, factors: &[Canon]) -> Result<Option<Solutions>> {
     if factors.is_empty() {
         return Ok(Some(solutions));
     }
-    if solutions.everything.is_some() {
+    if solutions.everything.is_some() || !solutions.intervals.is_empty() {
         return Ok(None);
     }
     for factor in factors {

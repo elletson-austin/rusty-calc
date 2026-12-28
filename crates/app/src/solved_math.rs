@@ -46,6 +46,7 @@ fn piece_math(piece: &Piece, vectors: &BTreeSet<String>, parts: &mut Vec<Math>) 
                 parts.extend([comma(), from_condition(condition, vectors)]);
             }
         }
+        Piece::Span(condition) => parts.push(from_condition(condition, vectors)),
         Piece::Value(value) => parts.push(from_expr(value, vectors)),
         Piece::Zero(factor) => parts.extend([
             from_expr(factor, vectors),

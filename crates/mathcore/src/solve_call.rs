@@ -31,6 +31,7 @@ const USAGE: &str = "solve takes an equation and its unknown: solve(x^2 = 2, x),
 /// system's solutions (C4e), or an equation's numeric roots in a range, where the exact
 /// methods gave up (7c).
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant, reason = "one answer at a time: a box would save nothing")]
 pub enum Solved {
     Equation(Solutions),
     System(SystemSolutions),

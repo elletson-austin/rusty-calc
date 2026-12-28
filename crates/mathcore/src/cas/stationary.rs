@@ -239,7 +239,7 @@ fn solve_pair(g: &Expr, h: &Expr, u: &Unknowns<'_>) -> Stopped<(Vec<[Expr; 2]>, 
 /// value a solution, or a root that holds only under conditions.
 fn solve_one(e: &Expr, v: &str, index: &str) -> Stopped<Vec<Expr>> {
     let solved = equation_solutions(e, &Expr::int(0), v)?;
-    if solved.everything.is_some() {
+    if solved.everything.is_some() || !solved.intervals.is_empty() {
         return Err(Cause::EveryValueIsRoot.into());
     }
     // a factor with no formula is harmless when it has no real root (Sturm: x⁴ + 1)
@@ -714,7 +714,8 @@ fn holds_at(e: &Expr, point: &[Expr; 2], u: &Unknowns<'_>) -> Stopped<bool> {
 /// conditional, none a family, no factor left unsolved.
 fn plain_roots(e: &Expr, v: &str) -> Stopped<Vec<Expr>> {
     let solved = equation_solutions(e, &Expr::int(0), v)?;
-    if solved.everything.is_some() || !solved.unsolved.is_empty() || !solved.families.is_empty() {
+    let a_set = solved.everything.is_some() || !solved.intervals.is_empty();
+    if a_set || !solved.unsolved.is_empty() || !solved.families.is_empty() {
         return Err(Cause::NoPlainRoots.into());
     }
     if solved.roots.iter().any(|r| matches!(r, Expr::Guarded(..))) {

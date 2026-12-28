@@ -3511,6 +3511,7 @@ fn says_at(answer: &mathcore::Solutions, a: i128, b: i128, depth: usize) -> Opti
         })
     };
     assert!(depth <= 4, "cases nest deeper than MAX_LEVELS");
+    assert!(answer.intervals.is_empty(), "a polynomial in x has no intervals: {answer}");
     if answer.everything.is_some() {
         return Some("every x".to_string());
     }
@@ -4477,6 +4478,7 @@ proptest! {
             && found.coverage == mathcore::Coverage::All
         {
             let listed = !(s.roots.is_empty() && s.families.is_empty() && s.non_real.is_empty())
+                || !s.intervals.is_empty()
                 || s.everything.is_some()
                 || !s.cases.is_empty();
             prop_assert!(listed, "{}: found nothing, yet all of them", text);
@@ -6001,7 +6003,11 @@ fn solve_lists_the_roots(text: &str, planted: &[f64]) -> Result<(), TestCaseErro
         return Ok(());
     }
     let values: Vec<f64> = common::root_values(&found, 30, false).into_iter().map(|(_, v)| v).collect();
-    let listed = |x: f64, within: f64| values.iter().any(|v| (v - x).abs() < within * (1.0 + x.abs()));
+    let spans = common::span_values(&found);
+    let listed = |x: f64, within: f64| {
+        values.iter().any(|v| (v - x).abs() < within * (1.0 + x.abs()))
+            || spans.iter().any(|(lo, hi)| lo - within <= x && x <= hi + within)
+    };
     for &x in planted {
         prop_assert!(listed(x, 1e-6), "{text}: {found} misses the planted {x}");
     }

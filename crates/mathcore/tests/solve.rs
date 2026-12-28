@@ -678,7 +678,7 @@ fn in_one_function(args: &str) -> String {
     let found = solve(args).unwrap_or_else(|e| panic!("solve({args}): {e}"));
     let equation = args.rsplit_once(',').expect("an unknown").0;
     let (lhs, rhs) = equation.split_once('=').unwrap_or((equation, "0"));
-    if found.everything.is_none() {
+    if found.everything.is_none() && found.intervals.is_empty() {
         roots_hold(&found, &p(&format!("({lhs}) - ({rhs})")))
             .unwrap_or_else(|e| panic!("solve({args}): {e}"));
     }
@@ -896,8 +896,8 @@ fn a_range_written_in_the_call_cuts_an_exact_answer() {
         ("sin(x) = 0, x, 0, 1000000", "x = pi*n {0 ≤ pi*n ≤ 1000000} {n in Z}"),
         // what can't be decided says so
         ("a*x = 1, x, 0, 1", "x = 1/a {a ≠ 0}{0 ≤ 1/a ≤ 1}; for a = 0: no solutions"),
-        ("x*a = a, x, 2, 3", "no roots in 2 ≤ x ≤ 3; for a = 0: every x {2 ≤ x ≤ 3}"),
-        ("x = x, x, 0, 1", "every x {0 ≤ x ≤ 1}"),
+        ("x*a = a, x, 2, 3", "no roots in 2 ≤ x ≤ 3; for a = 0: 2 ≤ x ≤ 3"),
+        ("x = x, x, 0, 1", "0 ≤ x ≤ 1"),
     ] {
         assert_eq!(said(args), answer, "solve({args})");
     }
@@ -959,7 +959,7 @@ fn logs_gathered_and_absolute_values_split_by_sign() {
         ("abs(x) = abs(x - 2), x", "x = 1"),
         ("abs(x^2 - 1) = x + 1, x", "x = -1 or x = 0 or x = 2"),
         ("x^2 + abs(x) + 1 = 0, x", "no real solutions"),
-        ("abs(x) = x, x", "every x {x ≥ 0}"),
+        ("abs(x) = x, x", "x ≥ 0"),
         ("abs(x)^2 = x^2, x", "every x"),
         ("abs(x) - x^2 = 0, x, 0.5, 2", "x = 1"),
     ] {
@@ -970,8 +970,6 @@ fn logs_gathered_and_absolute_values_split_by_sign() {
         assert!(refused(args).contains("exactly yet"), "{args}");
     }
     assert_eq!(said("a*abs(x) = a, x"), "x = -1 {a ≠ 0} or x = 1 {a ≠ 0}; for a = 0: every x");
-    // nor beside a factor: x = -3 lies outside where abs(x) - x is 0
-    assert!(refused("(x + 3)*(abs(x) - x) = 0, x").contains("exactly yet"));
     // every x between 0 and 2, which no list says: nothing is claimed
     assert!(refused("abs(x) + abs(x - 2) = 2, x").contains("exactly yet"));
 }
@@ -1004,11 +1002,11 @@ fn guards_that_always_hold_go_and_a_zero_base_is_a_case() {
         ("tan(x)*(x^2 + 1) = 0, x", "x = pi*n {n in Z}; in ℂ also: x = -i or x = i"),
         ("cot(x)*(x^2 + 4) = 0, x", "x = pi/2 + pi*n {n in Z}; in ℂ also: x = -2*i or x = 2*i"),
         // 0^x is 0 for every x > 0
-        ("a^x = 0, x", "no real solutions {a ≠ 0}; for a = 0: every x {x > 0}"),
-        ("0^x = 0, x", "every x {x > 0}"),
-        ("0^(x - 2) = 0, x", "every x {x - 2 > 0}"),
-        ("3*(a - 1)^x = 0, x", "no real solutions {a - 1 ≠ 0}; for a = 1: every x {x > 0}"),
-        ("0^x = 0, x, -1, 1", "every x {x > 0}{-1 ≤ x ≤ 1}"),
+        ("a^x = 0, x", "no real solutions {a ≠ 0}; for a = 0: x > 0"),
+        ("0^x = 0, x", "x > 0"),
+        ("0^(x - 2) = 0, x", "x > 2"),
+        ("3*(a - 1)^x = 0, x", "no real solutions {a - 1 ≠ 0}; for a = 1: x > 0"),
+        ("0^x = 0, x, -1, 1", "0 < x ≤ 1"),
         ("2^x = 0, x", "no solutions"),
     ] {
         assert_eq!(said(args), answer, "solve({args})");
@@ -1102,7 +1100,7 @@ fn a_negative_base_is_never_zero() {
 
 #[test]
 fn a_parameter_as_a_factor_is_a_condition_and_a_case() {
-    assert_eq!(said("a*x*ln(x) = 0, x"), "x = 1 {a ≠ 0}; for a = 0: every x {x > 0}");
+    assert_eq!(said("a*x*ln(x) = 0, x"), "x = 1 {a ≠ 0}; for a = 0: x > 0");
     let two = said("a*b*x*ln(x) = 0, x");
     assert!(two.starts_with("x = 1 {a ≠ 0}{b ≠ 0}; for a = 0:"), "{two}");
     // with nothing listed, what must not be 0 is still said
@@ -1126,4 +1124,47 @@ fn a_constant_that_simplifies_is_the_number_it_is() {
     // both of a pair are simplified
     assert_eq!(undone("ln(x^2) = -4, x"), "x = -1/e^2 or x = 1/e^2");
     assert_eq!(solve("asin(-1)^2 = atan(9*x), x").unwrap().to_string(), "no solutions");
+}
+
+// Intervals beside roots (c4-solving.md, "Round 35's solve").
+
+fn answered(args: &str) -> String {
+    solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string()
+}
+
+#[test]
+fn a_set_of_comparisons_is_an_interval() {
+    for (args, answer) in [
+        ("abs(x) = x, x", "x ≥ 0"),
+        ("abs(x) = x, x, -2, 5", "0 ≤ x ≤ 5"),
+        ("sqrt(x)^2 = x, x", "x ≥ 0"),
+        ("x = x, x, 0, 1", "0 ≤ x ≤ 1"),
+        ("x = x, x", "every x"),
+        ("x/x = 1, x", "every x {x ≠ 0}"),
+        // an end that isn't a fraction comes from a range only
+        ("abs(x - pi) = x - pi, x", "every x {-pi + x ≥ 0}"),
+        ("abs(x^2 - 1) = x^2 - 1, x", "every x {x^2 - 1 ≥ 0}"),
+        ("abs(x) = x, x, -2, pi", "0 ≤ x ≤ pi"),
+        ("x = x, x, 0, pi", "0 ≤ x ≤ pi"),
+        // cut to one point, and past it
+        ("abs(x) = x, x, -2, 0", "x = 0"),
+        ("abs(x) = x, x, -2, -1", "no roots in -2 ≤ x ≤ -1"),
+    ] {
+        assert_eq!(answered(args), answer, "solve({args})");
+    }
+}
+
+/// A range end that is 0, though that can't be proven.
+const HIDDEN_ZERO: &str = "sqrt(2 + sqrt(3)) - (sqrt(6) + sqrt(2))/2";
+
+#[test]
+fn a_range_end_that_cant_be_ordered_keeps_the_braces_or_claims_nothing() {
+    assert_eq!(
+        answered(&format!("abs(x) = x, x, -1, {HIDDEN_ZERO}")),
+        format!("every x {{x ≥ 0}}{{-1 ≤ x ≤ {HIDDEN_ZERO}}}")
+    );
+    assert_eq!(
+        answered(&format!("(abs(x) - x)*(x + 2) = 0, x, -3, {HIDDEN_ZERO}")),
+        "can't tell: the range's ends aren't numbers that can be proven with"
+    );
 }
