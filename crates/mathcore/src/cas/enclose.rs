@@ -256,15 +256,26 @@ fn arithmetic(op: BinOp, a: &Interval, b: &Interval, p: Precision) -> Result<Int
         BinOp::Add => maybe(p.add(a, b)),
         BinOp::Sub => maybe(p.sub(a, b)),
         BinOp::Mul => maybe(p.mul(a, b)),
+        // a divisor that is exactly 0 all over
+        BinOp::Div if is_nothing(b) => Err(Fail::Undefined),
         BinOp::Div => maybe(p.div(a, b)),
         BinOp::Pow => power(a, b, p),
     }
+}
+
+/// Whether every number in `a` is 0.
+fn is_nothing(a: &Interval) -> bool {
+    a.lo().is_zero() && a.hi().is_zero()
 }
 
 /// aᵇ: a whole b is repeated multiplication (any a); otherwise e^(b·ln a) for a > 0. An a
 /// that's nowhere over 0 with a b that's surely not whole ((−1)^tan(−2)) has no value at any
 /// precision.
 fn power(a: &Interval, b: &Interval, p: Precision) -> Result<Interval, Fail> {
+    // 0 to a negative power divides by 0
+    if is_nothing(a) && b.hi().signum() < 0 {
+        return Err(Fail::Undefined);
+    }
     if b.lo() == b.hi()
         && let Some(k) = b.lo().to_integer().and_then(|k| k.to_i64())
     {

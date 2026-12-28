@@ -4,7 +4,7 @@ use super::*;
 use crate::lang::expr::Func;
 
 /// How many variants `Cause` has: `number`'s arms.
-const VARIANTS: usize = 79;
+const VARIANTS: usize = 80;
 
 /// Each variant's own number. A new one doesn't compile until it has an arm here.
 fn number(cause: &Cause) -> usize {
@@ -24,7 +24,7 @@ fn number(cause: &Cause) -> usize {
         SearchCanMiss NothingProven NotAllProven RangeEndsNotProvable TooManyRootsToProve
         UnprovenRootListed TooManyBoxes FunctionTooBigToProve NoIntervalBounds ProofNumbersTooBig
         RootNearEnd NotDifferentiable DomainEdge NoDerivativeThere PoleNearRoot FlatRoot UnprovenPointListed
-        NoAntiderivative Risch NotContinuous NoElementaryForm HoldsOnlyWhereDefined SumTooLarge
+        NoAntiderivative Risch NotContinuous UndefinedOnAPart NoElementaryForm HoldsOnlyWhereDefined SumTooLarge
         SumTooManyTerms SumNoClosedForm EigenLettersTooLarge NoEigenvector EigenvalueFactorUnknown
         RepeatedEigenvalueNotRational EigenNumbersTooBig StationaryNamesTwo StationaryNamesThree
         FactorOfBoth HoldsEverywhere ExactPointsNeedExactNumbers TooManyFactors
@@ -100,6 +100,7 @@ fn examples() -> Vec<Cause> {
         Cause::Risch(Undecided::Cancellation),
         Cause::Risch(Undecided::TooBig),
         Cause::NotContinuous { part: Part::Integrand, bounds: Box::new([*x(), *x()]) },
+        Cause::UndefinedOnAPart { bounds: Box::new([*x(), *x()]) },
         Cause::NoElementaryForm(Box::new(Proof::Risch)),
         Cause::HoldsOnlyWhereDefined(x()),
         Cause::SumTooLarge { nodes: 300, most: 200 },

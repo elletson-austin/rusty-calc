@@ -106,6 +106,10 @@ pub enum Cause {
         part: Part,
         bounds: Box<[Expr; 2]>,
     },
+    /// The integrand is proven to have no value on a whole part of `[lo, hi]`.
+    UndefinedOnAPart {
+        bounds: Box<[Expr; 2]>,
+    },
     /// A definite integral whose integrand has no elementary antiderivative.
     NoElementaryForm(Box<Proof>),
     /// F(b) − F(a) is this, but only where it is defined.
@@ -317,6 +321,7 @@ impl Cause {
             | Cause::FlatRoot
             | Cause::UnprovenPointListed
             | Cause::NotContinuous { .. }
+            | Cause::UndefinedOnAPart { .. }
             | Cause::NoElementaryForm(_)
             | Cause::HoldsOnlyWhereDefined(_)
             | Cause::SumNoClosedForm { .. }
@@ -395,6 +400,7 @@ impl Cause {
             | Cause::NoDerivativeThere
             | Cause::UnprovenPointListed
             | Cause::NotContinuous { .. }
+            | Cause::UndefinedOnAPart { .. }
             | Cause::NoElementaryForm(_)
             | Cause::HoldsOnlyWhereDefined(_)
             | Cause::SumTooLarge { .. }

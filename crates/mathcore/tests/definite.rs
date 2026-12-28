@@ -304,3 +304,22 @@ fn a_pole_of_a_periodic_family_far_from_zero_is_found() {
     let found = parse("integrate(1/sin(t), t, 101, 102)").unwrap();
     assert!(!matches!(found, Expr::Integrate { .. }), "{found}");
 }
+
+#[test]
+fn no_value_on_a_whole_part_is_no_integral() {
+    // floor(t) = 0 on [0, 1) and it divides: no integral, whatever 1/cos(3t)'s poles do
+    let cases = [
+        ("1/(cos(3*t)*floor(t))", "-2", "2"),
+        ("1/floor(t)", "-1", "2"),
+        ("floor(t)^(-2)/(t - 3)", "0", "4"),
+        ("ln(t)", "-1", "1"),
+        ("sqrt(t)", "-2", "-1"),
+    ];
+    for (f, lo, hi) in cases {
+        let found = definite(&p(f), "t", &p(lo), &p(hi));
+        let Verdict::CantTell(why) = &found else { panic!("∫ {f}: {found:?}") };
+        assert!(why.to_string().starts_with("the integrand has no value on a whole part"), "∫ {f}: {why}");
+    }
+    // a pole beside a value everywhere else still diverges
+    assert!(diverges("1/floor(t)^2 + 1/(t - 2)", "1", "3"));
+}

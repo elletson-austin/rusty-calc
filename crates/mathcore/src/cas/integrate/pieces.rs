@@ -17,6 +17,7 @@ use crate::cas::enclose::{self, Fail};
 use crate::cas::isolate::isolate;
 use crate::cas::simplify::simplify;
 use crate::exact::{Integer, Interval, Precision, Rational};
+use crate::lang::cause::Cause;
 use crate::lang::error::MathError;
 use crate::lang::expr::{
     BinOp, Condition, Constant, Expr, Func, Rel, children, depth, free_vars, infinite_bound, mentions, size,
@@ -86,6 +87,10 @@ pub(super) fn split(
     }
     step_points(f, t, lo, hi, &mut candidates)?;
     let outer = inside_in_order(candidates, lo, hi, way)?;
+    if outer.windows(2).any(|pair| matches!(pair, [a, b] if no_value_on_a_part(f, t, a, b))) {
+        let bounds = Box::new([lo.clone(), hi.clone()]);
+        return Some(Verdict::CantTell(Cause::UndefinedOnAPart { bounds }.into()));
+    }
     // F for each integrand the pieces have, each asked for once
     let mut known: Vec<(Expr, Antiderivative)> = own.into_iter().map(|a| (f.clone(), a)).collect();
     let mut parts = Vec::new();
@@ -524,6 +529,28 @@ fn middle(a: &Expr, b: &Expr) -> Option<Rational> {
         return None;
     };
     low.checked_add(high)?.checked_div(&Rational::integer(2))
+}
+
+/// Whether `f` is proven to have no value anywhere on the middle half of the piece: then
+/// there is no integral over it, whatever the other pieces do (floor(t) = 0 on [0, 1), and
+/// it divides).
+fn no_value_on_a_part(f: &Expr, t: &str, a: &Expr, b: &Expr) -> bool {
+    let quarter = || {
+        let m = middle(a, b)?;
+        let one = Rational::ONE;
+        let width = match (infinite_bound(a), infinite_bound(b)) {
+            (None, None) => {
+                let (a, b) = (hull(a, a)?, hull(b, b)?);
+                let (low, high) = if a.hi() < b.lo() { (a.hi(), b.lo()) } else { (b.hi(), a.lo()) };
+                high.checked_sub(low)?
+            }
+            (Some(_) | None, Some(_) | None) => one,
+        };
+        let quarter = width.checked_div(&Rational::integer(4))?;
+        Interval::new(m.checked_sub(&quarter)?, m.checked_add(&quarter)?)
+    };
+    quarter()
+        .is_some_and(|part| matches!(enclose::over(f, Precision::new(BITS), t, &part), Err(Fail::Undefined)))
 }
 
 /// Whether `f` has a value in the middle of the piece.

@@ -113,6 +113,14 @@ impl fmt::Display for Cause {
                     "{proof}, so no F(b) − F(a): the value is a number with no elementary form found"
                 );
             }
+            Cause::UndefinedOnAPart { bounds } => {
+                let [lo, hi] = &**bounds;
+                return write!(
+                    f,
+                    "the integrand has no value on a whole part of the range from {lo} to {hi}, so there is \
+                     no integral"
+                );
+            }
             Cause::HoldsOnlyWhereDefined(exact) => {
                 return write!(
                     f,
