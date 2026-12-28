@@ -19,14 +19,15 @@ pub(super) const MAX_INVERSE_POWER: i64 = 12;
 
 /// The u of a factor e^u or b^u, b a positive number, and b (`None` for e).
 fn exponential<'a>(f: &'a Expr, x: &str) -> Option<(&'a Expr, Option<&'a Expr>)> {
-    match f {
-        Expr::Bin(BinOp::Pow, b, u) if **b == Expr::Const(Constant::E) => Some((u, None)),
-        Expr::Call(Func::Exp, u) => Some((u, None)),
-        Expr::Bin(BinOp::Pow, b, u) if free_vars(b).is_empty() && depends_on(u, x) => {
-            (enclose::sign(b) == Some(std::cmp::Ordering::Greater)).then_some((u, Some(b)))
-        }
-        _ => None,
+    if let Expr::Call(Func::Exp, u) = f {
+        return Some((u, None));
     }
+    let Expr::Bin(BinOp::Pow, b, u) = f else { return None };
+    if **b == Expr::Const(Constant::E) {
+        return Some((u, None));
+    }
+    let positive = free_vars(b).is_empty() && enclose::sign(b) == Some(std::cmp::Ordering::Greater);
+    (positive && depends_on(u, x)).then_some((u, Some(b)))
 }
 
 /// e^u or b^u times powers of sines and cosines: those written as single waves (product to
@@ -342,13 +343,13 @@ struct Inverse {
 
 impl Inverse {
     fn of(f: Func) -> Option<Inverse> {
-        let (sigma, epsilon, turn) = match f {
-            Func::Asin => (-1, 1, 1),
-            Func::Acos => (-1, 1, -1),
-            Func::Asinh => (1, 1, 1),
-            Func::Acosh => (1, -1, 1),
-            _ => return None,
-        };
+        let rows = [
+            (Func::Asin, (-1, 1, 1)),
+            (Func::Acos, (-1, 1, -1)),
+            (Func::Asinh, (1, 1, 1)),
+            (Func::Acosh, (1, -1, 1)),
+        ];
+        let (_, (sigma, epsilon, turn)) = rows.into_iter().find(|(g, _)| *g == f)?;
         Some(Inverse { sigma, epsilon, turn })
     }
 

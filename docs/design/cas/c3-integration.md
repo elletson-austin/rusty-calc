@@ -659,6 +659,44 @@ that (the user, 2026-12-27): `infinity` and `∞` aren't read.
   integral to ±∞ uses c·√π/(2√a)·erf(…) for it. Finite bounds and the indefinite integral are
   as they were.
 - **Left:** a root sum's limit (∫₀^∞ 1/(1 + t⁴) stays the integral), infinitely many poles or
-  jumps (floor, 1/sin t out to ∞), ∫ sin t/t, sin t + cos t, a bound with a letter beside inf
+  jumps (floor, 1/sin t out to ∞), sin t + cos t (sin t/t: round 33), a bound with a letter beside inf
   where f has a condition.
 
+
+## Speed of the split, and no value on a part, as built (2026-12-27, round 33)
+
+- **Where the time went** (3000 random definite integrals, release; before round 32 2.6 to
+  3.6 s, after it 5.5 to 12 s on the same machine, now 4.3 to 7 s). No answer changed.
+  - `holds_between` read a failing condition at all four precisions, and 128 and 256 bits
+    never answered: most of its time. It now stops after 64 bits where no part of the
+    expression moved between 32 and 64 (`enclose/settled.rs`): a condition that fails by the
+    range's width fails at every precision, one that fails by rounding moves and goes on.
+  - The split placed each candidate point by simplifying differences. Each point's interval
+    is read once, and only overlapping ones are simplified; each piece's middle once.
+  - A broken condition is now looked for beyond a finite end towards an infinite one, and at
+    both sides of 0 on the whole line.
+  - A periodic family with more members in the range than the split takes ends it before
+    any is tidied; out to inf one cut is tried (up to a farther one holds no more often).
+- **The nests** (sin(sin(…|t|…)), twice as slow as before round 32): it was the u′ = 0 check,
+  which simplified u′ once more for every u tried. It is asked only of a u about to be used.
+- **No value on a whole part.** A divisor whose interval is exactly 0 is proven to have no
+  value (`enclose`, as 0 to a negative power is), and a split whose integrand has none on the
+  middle half of a piece is `Cause::UndefinedOnAPart`, "the integrand has no value on a whole
+  part of the range …", before any piece is read: 1/(cos 3t·floor t) over [−2, 2], ln t over
+  [−1, 1]. It is "can't tell", as before, so the row stays.
+- **Left:** a piece whose end is a root `isolate` gives but simplification can't see to be one
+  (tan(atan 5) − 5) is read at all four precisions there (up to 0.25 s).
+
+## Exponentials with sines, inverse powers, Dirichlet and Fresnel, as built (2026-12-27, round 33)
+
+- e^u or b^u (b a positive number) times powers of sines and cosines: the powers written as
+  single waves, each term `exp_wave`'s, which now takes b^u (a = ln b·u′):
+  ∫ eˣ sin x cos x = eˣ(sin 2x − 2 cos 2x)/10, ∫ 2ˣ sin x. A base that is a letter or
+  negative isn't.
+- P(x)·θᵏ, θ the asin, acos, asinh or acosh of a linear w, k ≥ 2: in w,
+  ∫ wᵐθᵏ = wᵐ⁺¹θᵏ/(m + 1) − k/(m + 1)·J(m + 1, k − 1), J(n, j) = ∫ θʲ g(θ)ⁿ dθ by one
+  reduction formula for all four (`closed_forms`). k and the degree of P at most 12.
+- **Dirichlet and Fresnel** (`integrate/classics.rs`), no elementary F: sin(at)/t, sin(at²),
+  cos(at²), times constants and summed, from 0 to inf, from −inf to 0 or over the line
+  (Gradshteyn & Ryzhik 3.721.1, 3.691.1). a is a number, not 0: a letter's sign isn't
+  decided. Nothing but t ≠ 0 may be asked of t or of a letter.

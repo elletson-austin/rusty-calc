@@ -78,18 +78,15 @@ fn half_line(factors: &[(Canon, i64)], t: &str) -> Option<Expr> {
     }
     let (func, u) = wave?;
     let pi = Expr::Const(Constant::Pi);
-    let value = match (func, over_t) {
-        (Func::Sin, true) => {
-            let (sign, _) = coefficient(&u, t, 1)?;
-            mul(Expr::int(sign), div(pi, Expr::int(2)))
-        }
-        (Func::Sin | Func::Cos, false) => {
-            let (sign, magnitude) = coefficient(&u, t, 2)?;
-            let under = div(pi, mul(Expr::int(8), magnitude));
-            let root = Expr::call(Func::Sqrt, under);
-            if func == Func::Sin { mul(Expr::int(sign), root) } else { root }
-        }
-        _ => return None,
+    let sine = func == Func::Sin;
+    let value = if over_t {
+        // cos(at)/t has no integral at 0
+        let (sign, _) = coefficient(&u, t, 1).filter(|_| sine)?;
+        mul(Expr::int(sign), div(pi, Expr::int(2)))
+    } else {
+        let (sign, magnitude) = coefficient(&u, t, 2)?;
+        let root = Expr::call(Func::Sqrt, div(pi, mul(Expr::int(8), magnitude)));
+        if sine { mul(Expr::int(sign), root) } else { root }
     };
     Some(mul(constant, value))
 }
