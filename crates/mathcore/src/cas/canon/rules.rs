@@ -97,7 +97,8 @@ fn surds<const N: usize>(parts: [(i128, i64); N]) -> Option<Canon> {
 }
 
 /// A trig function at k·π/12 for an odd k that isn't a multiple of 3 (0 < k < 24):
-/// sin(π/12) = (√6 − √2)/4, tan(π/12) = 2 − √3, sec(π/12) = √6 − √2.
+/// sin(π/12) = (√6 − √2)/4, tan(π/12) = 2 − √3, sec(π/12) = √6 − √2. `None` for every other
+/// function.
 fn odd_twelfths(f: Func, k: u64) -> Option<Canon> {
     let (half, sin_sign): (u64, i128) = (k % 12, if k < 12 { 1 } else { -1 });
     let cos_sign: i128 = if (6..18).contains(&k) { -1 } else { 1 };
@@ -119,9 +120,10 @@ fn odd_twelfths(f: Func, k: u64) -> Option<Canon> {
         surds([(2 * sin_sign * cos_sign, 1), (-larger * sin_sign * cos_sign, 3)])
     } else if f == Func::Sec {
         surds([(cos_sign, 6), (larger * cos_sign, 2)])
-    } else {
-        // csc, the last of `trig_at_textbook_angle`'s six
+    } else if f == Func::Csc {
         surds([(sin_sign, 6), (-larger * sin_sign, 2)])
+    } else {
+        None
     }
 }
 

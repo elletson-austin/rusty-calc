@@ -107,7 +107,11 @@ pub(super) fn add(a: Expr, b: Expr) -> Expr {
     Expr::bin(BinOp::Add, a, b)
 }
 
+/// a − b; a + c for b = −c, so that no root reads `1 - -24^(1/3)`.
 pub(super) fn sub(a: Expr, b: Expr) -> Expr {
+    if let Expr::Neg(c) = b {
+        return add(a, *c);
+    }
     Expr::bin(BinOp::Sub, a, b)
 }
 

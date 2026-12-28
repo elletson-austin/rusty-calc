@@ -1,6 +1,9 @@
 //! Simplifying through the canonical form, with guards (Track C, C1d): the examples.
 
-use mathcore::{Condition, Definitions, Rel, compile, diff, parse, simplify, solve_with};
+mod common;
+
+use common::{assert_close, p};
+use mathcore::{Condition, Definitions, Expr, Func, Rel, compile, diff, parse, simplify, solve_with};
 
 /// The simplified text with its guards, as `show` prints it.
 fn s(text: &str) -> String {
@@ -760,6 +763,53 @@ fn trig_at_multiples_of_pi_over_12() {
     assert_eq!(s("sqrt(3) - sqrt(5) - 1"), "sqrt(3) - sqrt(5) - 1");
     assert_eq!(s("x - sqrt(2)"), "x - sqrt(2)");
     assert_eq!(s("pi - 4"), "pi - 4");
+}
+
+fn value(e: &Expr) -> f64 {
+    compile(e, &[]).unwrap().eval(&[])
+}
+
+/// Every function of every function of a number is worth the same simplified.
+#[test]
+fn every_function_of_a_function_keeps_its_value() {
+    let mut compared = 0;
+    for f in Func::ALL {
+        for g in Func::ALL {
+            for u in ["1/3", "-1/3", "2", "-5/2", "1", "0"] {
+                let text = format!("{}({}({u}))", f.name(), g.name());
+                let e = p(&text);
+                let (written, simplified) = (value(&e), value(&simplify(&e).expr));
+                if written.is_finite() && written.abs() < 1e12 && simplified.is_finite() {
+                    assert!(
+                        (simplified - written).abs() <= 1e-7 * (1.0 + written.abs()),
+                        "{text}: {written}, {simplified}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert!(compared > 2000, "{compared}");
+}
+
+/// Only the six trig functions have values there: ln(pi/12) was csc's, found by comparing
+/// random answers with the round before.
+#[test]
+fn every_function_keeps_its_value_at_twelfths_of_pi() {
+    let mut compared = 0;
+    for f in Func::ALL {
+        for k in -30..=30 {
+            let text = format!("{}({k}*pi/12)", f.name());
+            let e = p(&text);
+            let (written, simplified) = (value(&e), value(&simplify(&e).expr));
+            // a pole's f64 is a huge number or not one; the simplified one stays undefined
+            if written.is_finite() && written.abs() < 1e12 && simplified.is_finite() {
+                assert_close(simplified, written, 1e-9, 1e-9);
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 1000, "{compared}");
 }
 
 // ---- one root per index (round 35, C3) ----

@@ -1168,6 +1168,8 @@ fn an_inverse_is_held_while_the_rest_is_simplified() {
 fn a_root_of_a_root_is_one_root() {
     assert_eq!(solve("(x^3)^3 = 24, x").unwrap().to_string(), solve("x^9 = 24, x").unwrap().to_string());
     assert_eq!(undone("(x^2)^2 = 24, x"), "x = -24^(1/4) or x = 24^(1/4)");
+    let shifted = solve("(1 - x)^3 = -24, x").unwrap().to_string();
+    assert!(shifted.starts_with("x = 24^(1/3) + 1") || shifted.starts_with("x = 1 + 24^(1/3)"), "{shifted}");
 }
 
 // Intervals beside roots (c4-solving.md, "Round 35's solve").
