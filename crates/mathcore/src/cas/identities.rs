@@ -25,6 +25,7 @@
 //! terms after expanding (itself under expanding's work limit) and `MAX_ARGUMENTS`
 //! arguments, powers up to `MAX_REDUCED_POWER`, `MAX_ROUNDS` times.
 
+mod quotient;
 mod work;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,6 +286,10 @@ fn site(e: Expr, left: &mut usize) -> Expr {
     }
     if !has_pair(&best) {
         return best;
+    }
+    // cos²x/(1 − sin x) is sin x + 1, the factor cancelled as a whole
+    if let Some(found) = quotient::cancelled(&best) {
+        best = found;
     }
     for _ in 0..MAX_ROUNDS {
         match smaller(&best) {

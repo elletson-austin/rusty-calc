@@ -783,3 +783,19 @@ fn numeric_roots_have_one_form() {
     // a power with letters takes its own prime, however it was grouped
     assert_eq!(s("sqrt(2)*sqrt(3)*2^x"), s("sqrt(6)*2^x"));
 }
+
+// ---- quotients of a pair cancel as a whole (round 35, C4) ----
+
+#[test]
+fn a_quotient_of_a_pair_cancels() {
+    assert_eq!(s("cos(x)^2/(1 - sin(x))"), "sin(x) + 1 {sin(x) - 1 ≠ 0}");
+    assert_eq!(s("sin(x)^2/(1 + cos(x))"), "-cos(x) + 1 {cos(x) + 1 ≠ 0}");
+    assert_eq!(s("tan(x)^2/(sec(x) - 1)"), "sec(x) + 1 {sec(x) - 1 ≠ 0}");
+    assert_eq!(s("cot(x)^2/(csc(x) + 1)"), "csc(x) - 1 {csc(x) + 1 ≠ 0}");
+    assert_eq!(s("sinh(x)^2/(cosh(x) - 1)"), "cosh(x) + 1 {cosh(x) - 1 ≠ 0}");
+    assert_eq!(s("x + cos(x)^2/(1 - sin(x))"), "x + sin(x) + 1 {sin(x) - 1 ≠ 0}");
+    // nothing shared, two arguments, or not a polynomial in one of the pair: as written
+    assert_eq!(s("sin(x)/(1 - cos(x))"), "-sin(x)/(cos(x) - 1)");
+    assert_eq!(s("cos(x)^2/(1 - sin(y))"), "-cos(x)^2/(sin(y) - 1)");
+    assert_eq!(s("cos(x)^3/(1 - sin(x))"), "-cos(x)^3/(sin(x) - 1)");
+}

@@ -7236,3 +7236,36 @@ proptest! {
         prop_assert!((before - value(&once.to_expr())).abs() <= 1e-9 * before.abs(), "{}: {}", forward, once);
     }
 }
+
+// ---- quotients of a pair (round 35, C4) ----
+
+proptest! {
+    /// A quotient cancelled as a whole keeps the value, has none where the input had none,
+    /// and reads back as itself.
+    #[test]
+    fn a_cancelled_quotient_of_a_pair_keeps_the_value(
+        pair in prop::sample::select(vec![
+            ("cos", "sin"), ("sin", "cos"), ("tan", "sec"), ("sec", "tan"),
+            ("cot", "csc"), ("csc", "cot"), ("sinh", "cosh"), ("cosh", "sinh"),
+        ]),
+        power in prop::sample::select(vec![2u32, 4]),
+        a in -2i64..3,
+        b in prop::sample::select(vec![-2i64, -1, 1, 2]),
+        over in any::<bool>(),
+        at in -3.0f64..3.0,
+    ) {
+        let (top, below) = pair;
+        let square = format!("{top}(x)^{power}");
+        let line = format!("{a} + ({b})*{below}(x)");
+        let text = if over { format!("({line})/{square}") } else { format!("{square}/({line})") };
+        let e = parse(&text).unwrap();
+        let once = simplify(&e);
+        prop_assert_eq!(&simplify(&once.to_expr()).expr, &once.expr, "{}", text);
+        let value = |e: &Expr| compile(e, &["x"]).unwrap().eval(&[at]);
+        let (before, after) = (value(&e), value(&once.to_expr()));
+        // at a hole or a pole the two round to different sides
+        if before.is_finite() && before.abs() < 1e6 {
+            prop_assert!((before - after).abs() <= 1e-6 * (1.0 + before.abs()), "{}: {} {} {}", once, at, before, after);
+        }
+    }
+}
