@@ -10,10 +10,9 @@
 //! - Seen: over the last lobes summed, the terms alternate, and their differences up to the
 //!   order used keep the signs (−1)ʲ, each by more than the terms' errors.
 //! - Assumed: that they go on doing so. No finite number of lobes proves it.
-//! - Seen: the lobes don't get wider, and f's largest size near a point keeps falling, by a
-//!   tenth at least, at five points out to a million times as far.
-//! - Assumed: from that, that the terms go to 0. A function that stops falling still farther
-//!   out has no value here, and would be given one.
+//! - Seen: the lobes don't get wider.
+//! - Proven, by the caller before it asks: that the integral converges
+//!   (`cas/integrate/ends/fades.rs`), so the terms go to 0.
 
 use crate::numeric::adaptive::{self, Failure, Integral, Sample};
 
@@ -28,12 +27,6 @@ const STEPS: usize = 400;
 /// Halvings of the step a zero is found in: the lobes' sum is the integral wherever they
 /// are cut, so a zero only has to be near.
 const HALVINGS: usize = 40;
-/// Where f's size is looked at again, as multiples of the last zero.
-const FAR: [f64; 5] = [16.0, 256.0, 4096.0, 65_536.0, 1_048_576.0];
-
-/// The samples in one look at f's size.
-const LOOK: usize = 64;
-
 struct Lobes {
     /// Where the last one ends.
     end: f64,
@@ -152,28 +145,6 @@ impl Lobes {
             + 4.0 * f64::EPSILON * self.terms.iter().map(|t| t.abs()).sum::<f64>();
         Some(Integral { value: crate::numeric::complex::Complex::new(value, 0.0), error })
     }
-
-    /// Whether f's size keeps falling far past the lobes summed.
-    fn falls_far_out(&self, sample: &mut Sampler) -> Option<bool> {
-        let width = *self.widths.last()?;
-        let size = |sample: &mut Sampler, from: f64| -> Option<f64> {
-            let mut most = 0.0_f64;
-            for k in 0..LOOK {
-                let u = from + 2.0 * width * k as f64 / LOOK as f64;
-                most = most.max(real(sample, u)?.abs());
-            }
-            Some(most)
-        };
-        let mut before = size(sample, self.end - width)?;
-        for far in FAR {
-            let here = size(sample, self.end.max(1.0) * far)?;
-            if here > 0.9 * before {
-                return Some(false);
-            }
-            before = here;
-        }
-        Some(true)
-    }
 }
 
 /// ∫₀^∞ of the sampled f, when it is seen to be an alternating series of falling lobes.
@@ -203,9 +174,6 @@ pub(crate) fn tail(
         }
     }
     let found = best?;
-    if !lobes.falls_far_out(sample)? {
-        return None;
-    }
     let start = before(sample, zero).ok()?;
     let value = start.value + found.value;
     let error = start.error + found.error;
@@ -246,11 +214,11 @@ mod tests {
         close(|u| u * u.sin() / (1.0 + u * u), pi / (2.0 * std::f64::consts::E), 9);
     }
 
+    /// What has no falling, alternating lobes to see. (A level that isn't 0 can't be seen
+    /// from finitely many of them: the proof refuses it, `tests/slow_tails.rs`.)
     #[test]
-    fn what_does_not_fall_to_nothing_has_no_value() {
+    fn what_does_not_alternate_and_fall_has_no_value() {
         assert_eq!(run(f64::sin), None);
-        assert_eq!(run(|u| u.sin() * (1.0 + 1.0 / (1.0 + u))), None);
-        assert_eq!(run(|u| u.sin() * (0.001 + 1.0 / (1.0 + u))), None);
         assert_eq!(run(|u| u.sin().abs() / (1.0 + u)), None);
         // falls, but the lobes widen: the terms go to a constant
         assert_eq!(run(|u| (std::f64::consts::PI * (1.0 + u).ln()).sin() / (1.0 + u)), None);

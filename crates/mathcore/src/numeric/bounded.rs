@@ -8,9 +8,12 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
+use crate::cas::calculus::expand_calculus;
+use crate::cas::integrate::fades;
+use crate::exact::Rational;
 use crate::lang::cause::{Cause, IntegralStop};
 use crate::lang::error::Result;
-use crate::lang::expr::{Expr, Func, Func2};
+use crate::lang::expr::{Expr, Func, Func2, children};
 use crate::lang::verdict::Verdict;
 use crate::numeric::adaptive::{self, Failure, Fineness, Sample, breakpoints, ordered};
 use crate::numeric::alternating;
@@ -58,7 +61,7 @@ impl Known {
 /// (numeric/measured.rs).
 pub(crate) fn at_inputs(f: &Compiled, inputs: &[Known]) -> Verdict<Estimate> {
     let inputs: Vec<(String, Known)> = inputs.iter().map(|&known| (String::new(), known)).collect();
-    run::<f64>(f.root(), f.slot_count, &inputs, CONSTANT_BUDGET)
+    run::<f64>(f.root(), None, f.slot_count, &inputs, CONSTANT_BUDGET)
         .expect("with an input that has a value there is an estimate")
 }
 
@@ -96,21 +99,22 @@ pub(crate) fn estimate_within(
     inputs.extend(known.iter().map(|(name, _)| name.as_str()));
     Ok(if complex || known.iter().any(|(_, known)| known.value.im != 0.0) {
         let compiled = compile_complex(expr, &inputs)?;
-        run::<Complex>(compiled.root(), compiled.slot_count(), known, budget)
+        run::<Complex>(compiled.root(), Some(expr), compiled.slot_count(), known, budget)
     } else {
         let compiled = compile(expr, &inputs)?;
-        run::<f64>(compiled.root(), compiled.slot_count, known, budget)
+        run::<f64>(compiled.root(), Some(expr), compiled.slot_count, known, budget)
     })
 }
 
 fn run<V: Plain>(
     root: &Node,
+    written: Option<&Expr>,
     slot_count: usize,
     known: &[(String, Known)],
     budget: f64,
 ) -> Option<Verdict<Estimate>>
 where
-    Bounded<V>: Evaluate,
+    for<'a> Bounded<'a, V>: Evaluate,
 {
     if known.is_empty() && !integral_within(root) {
         return None;
@@ -118,6 +122,9 @@ where
     let mut slots = vec![Bounded::<V>::constant(0.0); slot_count];
     slots[0] = Bounded::constant(budget);
     slots[0].error = 0.0; // how many integrals are around the one being worked out
+    // a proof reads the calculus written out, as compiling does
+    let written = written.and_then(|expr| expand_calculus(expr).ok());
+    slots[0].written = written.as_ref();
     for (slot, (_, known)) in slots[1..].iter_mut().zip(known) {
         *slot = Bounded::new(V::of(known.value), known.error);
     }
@@ -181,20 +188,22 @@ fn times(scale: f64, error: f64) -> f64 {
 
 /// A value and a bound on its distance from the true one. `stop` is only used in slot 0.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Bounded<V> {
+pub(super) struct Bounded<'a, V> {
     value: V,
     error: f64,
     stop: Option<IntegralStop>,
+    /// The expression that was compiled, for the proof a slow tail needs: slot 0's only.
+    written: Option<&'a Expr>,
 }
 
-impl<V: Plain> Bounded<V> {
-    fn new(value: V, error: f64) -> Bounded<V> {
-        Bounded { value, error, stop: None }
+impl<'a, V: Plain> Bounded<'a, V> {
+    fn new(value: V, error: f64) -> Bounded<'a, V> {
+        Bounded { value, error, stop: None, written: None }
     }
 
     /// The result of one operation: the errors carried through it, and its own rounding.
     /// Where it has no finite value and an input wasn't known exactly, nothing is known.
-    fn rounded(value: V, carried: f64) -> Bounded<V> {
+    fn rounded(value: V, carried: f64) -> Bounded<'a, V> {
         let error = if finite(value) {
             carried + 2.0 * f64::EPSILON * size(value)
         } else if carried == 0.0 {
@@ -207,7 +216,7 @@ impl<V: Plain> Bounded<V> {
 
     /// A sum's or a product's. Neither makes a pole, so one too large to hold, from parts
     /// whose errors are bounded, is an overflow: certainly huge, nothing uncertain about it.
-    fn joined(value: V, a: Bounded<V>, b: Bounded<V>, carried: f64) -> Bounded<V> {
+    fn joined(value: V, a: Bounded<'a, V>, b: Bounded<'a, V>, carried: f64) -> Bounded<'a, V> {
         if infinite(value) && a.error.is_finite() && b.error.is_finite() {
             Bounded::new(value, 0.0)
         } else {
@@ -250,23 +259,23 @@ impl<V: Plain> Bounded<V> {
     }
 }
 
-impl<V: Plain> Add for Bounded<V> {
-    type Output = Bounded<V>;
-    fn add(self, other: Bounded<V>) -> Bounded<V> {
+impl<'a, V: Plain> Add for Bounded<'a, V> {
+    type Output = Bounded<'a, V>;
+    fn add(self, other: Bounded<'a, V>) -> Bounded<'a, V> {
         Bounded::joined(self.value + other.value, self, other, self.error + other.error)
     }
 }
 
-impl<V: Plain> Sub for Bounded<V> {
-    type Output = Bounded<V>;
-    fn sub(self, other: Bounded<V>) -> Bounded<V> {
+impl<'a, V: Plain> Sub for Bounded<'a, V> {
+    type Output = Bounded<'a, V>;
+    fn sub(self, other: Bounded<'a, V>) -> Bounded<'a, V> {
         Bounded::joined(self.value - other.value, self, other, self.error + other.error)
     }
 }
 
-impl<V: Plain> Mul for Bounded<V> {
-    type Output = Bounded<V>;
-    fn mul(self, other: Bounded<V>) -> Bounded<V> {
+impl<'a, V: Plain> Mul for Bounded<'a, V> {
+    type Output = Bounded<'a, V>;
+    fn mul(self, other: Bounded<'a, V>) -> Bounded<'a, V> {
         let carried = times(size(self.value), other.error)
             + times(size(other.value), self.error)
             + times(self.error, other.error);
@@ -274,9 +283,9 @@ impl<V: Plain> Mul for Bounded<V> {
     }
 }
 
-impl<V: Plain> Div for Bounded<V> {
-    type Output = Bounded<V>;
-    fn div(self, other: Bounded<V>) -> Bounded<V> {
+impl<'a, V: Plain> Div for Bounded<'a, V> {
+    type Output = Bounded<'a, V>;
+    fn div(self, other: Bounded<'a, V>) -> Bounded<'a, V> {
         let value = self.value / other.value;
         let below = size(other.value);
         let carried = if other.error == 0.0 && infinite(other.value) {
@@ -293,27 +302,27 @@ impl<V: Plain> Div for Bounded<V> {
     }
 }
 
-impl<V: Plain> Neg for Bounded<V> {
-    type Output = Bounded<V>;
-    fn neg(self) -> Bounded<V> {
+impl<'a, V: Plain> Neg for Bounded<'a, V> {
+    type Output = Bounded<'a, V>;
+    fn neg(self) -> Bounded<'a, V> {
         Bounded::new(-self.value, self.error)
     }
 }
 
-impl<V: Plain> Scalar for Bounded<V> {
+impl<'a, V: Plain> Scalar for Bounded<'a, V> {
     const ROOT_SUMS_OF_REALS_ONLY: bool = V::ROOT_SUMS_OF_REALS_ONLY;
 
-    fn constant(x: f64) -> Bounded<V> {
+    fn constant(x: f64) -> Bounded<'a, V> {
         // a whole number is itself; π or 1/3 is rounded
         let error = if x.is_finite() && x != x.trunc() { f64::EPSILON * x.abs() } else { 0.0 };
         Bounded::new(V::constant(x), error)
     }
 
-    fn undefined() -> Bounded<V> {
+    fn undefined() -> Bounded<'a, V> {
         Bounded::new(V::undefined(), 0.0)
     }
 
-    fn imaginary() -> Bounded<V> {
+    fn imaginary() -> Bounded<'a, V> {
         Bounded::new(V::imaginary(), 0.0)
     }
 
@@ -329,18 +338,18 @@ impl<V: Plain> Scalar for Bounded<V> {
         self.value.is_defined()
     }
 
-    fn real_bound(self) -> Bounded<V> {
+    fn real_bound(self) -> Bounded<'a, V> {
         Bounded::new(self.value.real_bound(), self.error)
     }
 
-    fn pow(self, exponent: Bounded<V>) -> Bounded<V> {
+    fn pow(self, exponent: Bounded<'a, V>) -> Bounded<'a, V> {
         let (u, k) = (self.value, exponent.value);
         let value = u.pow(k);
         let carried = self.spread(value, |u| u.pow(k)) + exponent.spread(value, |k| u.pow(k));
         Bounded::rounded(value, carried)
     }
 
-    fn apply(func: Func, u: Bounded<V>) -> Bounded<V> {
+    fn apply(func: Func, u: Bounded<'a, V>) -> Bounded<'a, V> {
         let value = V::apply(func, u.value);
         let own = match func {
             Func::Gamma | Func::Factorial | Func::Erf | Func::Erfc => SPECIAL * size(value),
@@ -382,7 +391,7 @@ impl<V: Plain> Scalar for Bounded<V> {
         Bounded::rounded(value, u.spread(value, |u| V::apply(func, u)) + own)
     }
 
-    fn apply2(func: Func2, a: Bounded<V>, b: Bounded<V>) -> Bounded<V> {
+    fn apply2(func: Func2, a: Bounded<'a, V>, b: Bounded<'a, V>) -> Bounded<'a, V> {
         let value = V::apply2(func, a.value, b.value);
         let own = match func {
             Func2::Min | Func2::Max => 0.0,
@@ -394,8 +403,8 @@ impl<V: Plain> Scalar for Bounded<V> {
     }
 }
 
-impl<V: Plain> Evaluate for Bounded<V> {
-    fn integrate(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [Bounded<V>]) -> Bounded<V> {
+impl<'a, V: Plain> Evaluate for Bounded<'a, V> {
+    fn integrate(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [Bounded<'a, V>]) -> Bounded<'a, V> {
         let from = eval_node(lo, slots).real_bound();
         let to = eval_node(hi, slots).real_bound();
         if !(infinity_as_written(lo, from.value()) && infinity_as_written(hi, to.value())) {
@@ -404,7 +413,7 @@ impl<V: Plain> Evaluate for Bounded<V> {
         integral(f, slot, [from, to], slots)
     }
 
-    fn compared(self, limit: f64, slots: &mut [Bounded<V>]) {
+    fn compared(self, limit: f64, slots: &mut [Bounded<'a, V>]) {
         // rounding alone (2 + 1 = 3) is not doubt; an integral's error is
         let rounding = 8.0 * f64::EPSILON * size(self.value).max(1.0);
         if self.error > rounding && (self.value.value() - limit).abs() <= self.error {
@@ -412,14 +421,14 @@ impl<V: Plain> Evaluate for Bounded<V> {
         }
     }
 
-    fn root_sum(value: f64) -> Bounded<V> {
+    fn root_sum(value: f64) -> Bounded<'a, V> {
         // its roots and logarithms are worked out in plain numbers
         Bounded::new(V::constant(value), 1e-12 * value.abs())
     }
 }
 
 /// The first stop is the answer's.
-fn note<V: Plain>(slots: &mut [Bounded<V>], stop: IntegralStop) {
+fn note<'a, V: Plain>(slots: &mut [Bounded<'a, V>], stop: IntegralStop) {
     slots[0].stop = slots[0].stop.or(Some(stop));
 }
 
@@ -494,9 +503,9 @@ impl Range {
 /// ∫ from `ends[0]` to `ends[1]` of f by the adaptive rule, the bounds' own errors counted.
 /// Out of `eval_node`'s frame.
 #[inline(never)]
-fn integral<V: Plain>(f: &Node, slot: usize, ends: [Bounded<V>; 2], slots: &mut [Bounded<V>]) -> Bounded<V>
+fn integral<'a, V: Plain>(f: &Node, slot: usize, ends: [Bounded<'a, V>; 2], slots: &mut [Bounded<'a, V>]) -> Bounded<'a, V>
 where
-    Bounded<V>: Evaluate,
+    Bounded<'a, V>: Evaluate,
 {
     let [from, to] = [ends[0].value(), ends[1].value()];
     if from.is_nan() || to.is_nan() || (from == to && from.is_infinite()) {
@@ -553,9 +562,9 @@ where
 
 /// The largest |f| at a bound and at the ends of its error.
 #[inline(never)]
-fn height_near<V: Plain>(f: &Node, slot: usize, end: Bounded<V>, slots: &mut [Bounded<V>]) -> f64
+fn height_near<'a, V: Plain>(f: &Node, slot: usize, end: Bounded<'a, V>, slots: &mut [Bounded<'a, V>]) -> f64
 where
-    Bounded<V>: Evaluate,
+    Bounded<'a, V>: Evaluate,
 {
     let mut height = None;
     for t in [end.value() - end.error, end.value(), end.value() + end.error] {
@@ -569,15 +578,15 @@ where
 }
 
 #[inline(never)]
-fn adaptive_over<V: Plain>(
+fn adaptive_over<'a, V: Plain>(
     f: &Node,
     slot: usize,
     range: Range,
     [lo, hi]: [f64; 2],
-    slots: &mut [Bounded<V>],
+    slots: &mut [Bounded<'a, V>],
 ) -> std::result::Result<adaptive::Integral, Failure>
 where
-    Bounded<V>: Evaluate,
+    Bounded<'a, V>: Evaluate,
 {
     let around = slots[0].error;
     let fineness = if around > 0.0 {
@@ -605,9 +614,9 @@ where
 
 /// f at t, counted against the work left; `None` when there is none, or an integral inside
 /// has stopped.
-fn sample_at<V: Plain>(f: &Node, slot: usize, t: f64, work: f64, slots: &mut [Bounded<V>]) -> Option<Sample>
+fn sample_at<'a, V: Plain>(f: &Node, slot: usize, t: f64, work: f64, slots: &mut [Bounded<'a, V>]) -> Option<Sample>
 where
-    Bounded<V>: Evaluate,
+    Bounded<'a, V>: Evaluate,
 {
     if slots[0].stop.is_some() {
         return None;
@@ -630,15 +639,15 @@ where
 /// (`alternating.rs`), when it is seen to be one: for an integral inside no other. `None`
 /// leaves the rule's own failure to be said.
 #[inline(never)]
-fn slow_tail<V: Plain>(
+fn slow_tail<'a, V: Plain>(
     f: &Node,
     slot: usize,
     range: Range,
     failure: Failure,
-    slots: &mut [Bounded<V>],
+    slots: &mut [Bounded<'a, V>],
 ) -> Option<adaptive::Integral>
 where
-    Bounded<V>: Evaluate,
+    Bounded<'a, V>: Evaluate,
 {
     let (start, way) = match range {
         Range::Finite => return None,
@@ -653,6 +662,10 @@ where
     };
     let left = slots[0].value.value();
     if !unsettled || slots[0].error > 0.0 || left <= SPENT {
+        return None;
+    }
+    // the lobes' sum is given only for an integral proven to converge
+    if !proven_to_fade(slots[0].written?, f, slot, start, way) {
         return None;
     }
     let work = work_per_sample(f);
@@ -670,6 +683,41 @@ where
     // running out of work here is not why there is no value
     slots[0].stop = if found.is_some() { None } else { before_tail };
     found
+}
+
+/// Whether the integral whose integrand compiled to `f` is proven to converge out from
+/// `start` toward `way`·∞ (`cas/integrate/ends/fades.rs`). The expression is found by
+/// compiling each integral that is inside no other: one whose integrand names anything but
+/// its own variable doesn't compile, and neither does a constant known only to within an
+/// error, so nothing is proven of them.
+#[inline(never)]
+fn proven_to_fade(written: &Expr, f: &Node, slot: usize, start: f64, way: f64) -> bool {
+    let mut found = Vec::new();
+    outermost_integrals(written, &mut found);
+    let Some(from) = Rational::from_f64(start) else { return false };
+    let toward = if way > 0.0 { 1 } else { -1 };
+    let mut any = false;
+    // two that compile alike are one to the rule: each must be proven
+    found.into_iter().all(|(integrand, var)| {
+        let mut inputs = vec![""; slot];
+        inputs.push(var);
+        let same = compile(integrand, &inputs).is_ok_and(|compiled| compiled.root() == f);
+        any |= same;
+        !same || fades(integrand, var, &from, toward)
+    }) && any
+}
+
+/// Each `integrate()` in `expr` that is inside no other, as (integrand, variable).
+fn outermost_integrals<'e>(expr: &'e Expr, found: &mut Vec<(&'e Expr, &'e str)>) {
+    if let Expr::Integrate { f, var, lo, hi } = expr {
+        found.push((f, var.as_str()));
+        outermost_integrals(lo, found);
+        outermost_integrals(hi, found);
+    } else {
+        for child in children(expr) {
+            outermost_integrals(child, found);
+        }
+    }
 }
 
 /// A failure as the answer says it, in the integral's own variable. `None` for a stop that
