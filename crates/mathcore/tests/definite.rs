@@ -360,3 +360,42 @@ fn dirichlet_and_fresnel_integrals() {
     let fresnel = near("sin(t^2)", 12.0) + (144.0_f64).cos() / 24.0 + (144.0_f64).sin() / (4.0 * 1728.0);
     assert_close(fresnel, (std::f64::consts::PI / 8.0).sqrt(), 1e-4, 1e-4);
 }
+
+#[test]
+fn a_constant_with_no_real_value_is_said() {
+    for (f, part) in [
+        ("ln(cos(4)) + t", "ln(cos(4))"),
+        ("t*sqrt(cos(4))", "sqrt(cos(4))"),
+        ("t + asin(2)", "asin(2)"),
+        ("t*(-8)^(1/3)", "(-8)^(1/3)"),
+        ("t + ln(cos(4))^2", "ln(cos(4))"),
+        ("t + 1/ln(-2)", "ln(-2)"),
+        ("0*ln(-1) + t", "ln(-1)"),
+    ] {
+        let said = format!("the integrand has no real value: {part} has none");
+        for line in [format!("integrate({f}, t, 1, 3)"), format!("integrate({f}, t)")] {
+            assert_eq!(parse(&line).unwrap_err().message, said, "{line}");
+        }
+    }
+    // an undecided sign is as it was, and cbrt has a value below 0
+    for line in [
+        "integrate(t + ln(sin(1)^2 + cos(1)^2 - 1), t, 1, 3)",
+        "integrate(t*cbrt(-8), t, 1, 3)",
+        "integrate(t*ln(3 - e^(ln(3))), t, 1, 3)",
+    ] {
+        assert!(parse(line).is_ok(), "{line}: {:?}", parse(line));
+    }
+}
+
+#[test]
+fn split_points_are_looked_for_only_where_they_can_be() {
+    // cos(atan t) is never 0: undoing gives tan(pi/2 + pi*n), no number for any n
+    for (f, lo, hi) in [("abs(cos(atan(t)))", "1", "3"), ("abs(t)*2*t*tan(atan(t))", "1", "3")] {
+        let found = definite(&p(f), "t", &p(lo), &p(hi));
+        assert!(matches!(found, Verdict::CantTell(_)), "∫ {f}: {found:?}");
+    }
+    // families that n moves by whole periods are one point each
+    let found = parse("integrate(abs(t - tan(atan(5))), t, 4, 7)").unwrap();
+    let value = compile(&found, &[]).unwrap().eval(&[]);
+    assert_close(value, 2.5, 1e-9, 1e-9);
+}

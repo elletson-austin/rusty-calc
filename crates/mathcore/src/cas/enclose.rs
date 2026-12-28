@@ -105,6 +105,23 @@ pub(crate) fn is_defined(e: &Expr) -> bool {
     series(e) <= MAX_SERIES && at_some_level(e, |_| Some(())).is_some()
 }
 
+/// Whether `e` (no variables) is proven to have no real value (`Fail::Undefined`): ln of a
+/// number that's nowhere over 0, asin of one beyond 1. `false` where that isn't decided.
+#[must_use]
+pub(crate) fn has_no_value(e: &Expr) -> bool {
+    if series(e) > MAX_SERIES {
+        return false;
+    }
+    for bits in LEVELS {
+        match value(e, Precision::new(bits), None) {
+            Ok(_) | Err(Fail::Never) => return false,
+            Err(Fail::Undefined) => return true,
+            Err(Fail::Maybe) => {}
+        }
+    }
+    false
+}
+
 /// Whether every condition holds at every point of the range of `t` from `lo` to `hi`
 /// (bounds with no variables, in either order): each of its sides enclosed with `t` as that
 /// whole range. A condition that only touches (x ≥ 0 over [0, 1]) is allowed where it's

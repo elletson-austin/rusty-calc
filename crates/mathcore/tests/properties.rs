@@ -131,10 +131,12 @@ fn unguarded_expr() -> impl Strategy<Value = Expr> + Clone {
                 };
                 match mathcore::definite(&f, var.as_str(), &lo, &hi) {
                     mathcore::Verdict::Found(found) => found.value,
-                    // reading refuses these, a divergent one and a division by 0: no tree
+                    // reading refuses these, a divergent one and an integrand with no value
+                    // (a division by 0, ln(-1)): no tree
                     mathcore::Verdict::None(_) => f,
                     mathcore::Verdict::CantTell(why)
-                        if why.to_string() == "the integrand divides by zero" =>
+                        if why.to_string() == "the integrand divides by zero"
+                            || why.to_string().starts_with("the integrand has no real value") =>
                     {
                         f
                     }
