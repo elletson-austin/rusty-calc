@@ -24,6 +24,7 @@ pub mod equilibria_rows;
 mod format;
 mod function_shortcut;
 mod guards;
+mod held;
 mod line_words;
 mod matrix_plot;
 mod particle_options;

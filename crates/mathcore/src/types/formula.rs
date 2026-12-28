@@ -75,7 +75,7 @@ pub fn formula_type(text: &str, defs: &Definitions) -> Result<Type> {
         return equation_type(text, defs);
     }
     match parse_value_and_inputs(text, defs, &BTreeSet::new())? {
-        (Value::Shaped(shaped), _) => Ok(constant(shaped)?.ty()),
+        (Value::Shaped(shaped), _) => Ok(constant(shaped, defs)?.ty()),
         (Value::Matrix(matrix), inputs) => Ok(matrix.ty(inputs.len())),
         (Value::Scalar(_), _) => {
             // a constant row (`sin(theta)`, `f(3)`) is its value: ℝ (the user, 2026-12-12).

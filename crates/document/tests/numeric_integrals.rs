@@ -233,9 +233,8 @@ fn a_defined_integral_shows_and_is_used_as_its_value() {
     approximately(&[a], 0.886227);
     let mut doc = Document::default();
     doc = doc.insert_line(0, Line::new(0, a, [1.0, 0.0, 0.0])).0;
-    for (text, start) in [("a", "approx(0.886226925452"), ("2*a + 1", "approx(2.772453850905")] {
-        let shown = show(&doc, text).value.expect("a value");
-        assert!(shown.starts_with(start), "{text}: {shown}");
+    for (text, shown) in [("a", "≈ 0.8862269255"), ("2*a + 1", "≈ 2.772453851")] {
+        assert_eq!(show(&doc, text).value.as_deref(), Some(shown), "{text}");
     }
 }
 
@@ -255,5 +254,142 @@ fn a_row_whose_integral_cant_tell_says_why() {
             assert!(matches!(shown.result, Some(Worked::Unanswered(Refusal::CantTell(_)))), "{shown:?}");
         }
         other => panic!("{other:?}"),
+    }
+}
+
+/// A document of `lines`, none of them indented.
+fn written(lines: &[&str]) -> Document {
+    let mut doc = Document::default();
+    for (i, text) in lines.iter().enumerate() {
+        doc = doc.insert_line(i, Line::new(0, *text, [1.0, 0.0, 0.0])).0;
+    }
+    doc
+}
+
+fn shows(doc: &Document, text: &str) -> String {
+    show(doc, text).value.unwrap_or_else(|| panic!("show {text}: {:?}", show(doc, text).messages))
+}
+
+/// About five digits of it are known: 2.768765…
+const ROOTS: &str = "a = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)";
+
+#[test]
+fn a_constants_error_goes_where_its_value_is_printed() {
+    let doc = written(&[ROOTS, "b = 2*a", "c = a + i", "f(x) = x*a", "g(x) = f(x) + 1"]);
+    for (text, shown) in [
+        ("a", "≈ 2.7688"),
+        ("2*a", "≈ 5.5375"),
+        ("b", "≈ 5.5375"),
+        ("f(2)", "≈ 5.5375"),
+        ("g(2)", "≈ 6.5375"),
+        ("c", "≈ 2.7688 + i"),
+        ("sum(n*a, n, 1, 3)", "≈ 16.613"),
+        ("integrate(a*t, t, 0, 1)", "≈ 1.3844"),
+        ("a - a", "0"),
+    ] {
+        assert_eq!(shows(&doc, text), shown, "{text}");
+    }
+    // the column, for a row that only uses the constant
+    approximately(&[ROOTS, "a + 1"], 3.7688);
+    approximately(&[ROOTS, "b = 2*a"], 5.5375);
+    approximately(&[ROOTS, "b = 2*a", "b"], 5.5375);
+    // no digit is left
+    let cancelled = column(&[ROOTS, "h = 1000000*a - 2768765"]);
+    assert!(matches!(&cancelled, Display::Error(why) if why.starts_with("can't tell: ")), "{cancelled:?}");
+    assert!(shows(&doc, "floor(100000*a) - 276876").starts_with("can't tell: "));
+    // a formula in a variable is exact work, as before
+    assert!(shows(&doc, "a*x").starts_with("approx(2.768"), "{}", shows(&doc, "a*x"));
+}
+
+#[test]
+fn a_points_coordinates_and_a_matrixs_entries_have_their_errors() {
+    let doc = written(&[
+        ROOTS,
+        "P = (integrate(max(t, -t), t, -1, 2), 3)",
+        "Q = 2*P",
+        "v = vector(a, 1)",
+        "A = [[a, 0], [0, integrate(e^(-t^2), t, 0, 1000)]]",
+    ]);
+    for (text, shown) in [
+        ("P", "(≈ 2.5, 3)"),
+        ("P.x", "≈ 2.5"),
+        ("Q", "(≈ 5, 6)"),
+        ("P + Q", "(≈ 7.5, 9)"),
+        ("v", "vector(≈ 2.7688, 1)"),
+        ("2*v", "vector(≈ 5.5375, 2)"),
+        ("A", "[[≈ 2.7688, 0], [0, ≈ 0.8862269255]]"),
+        ("A*A", "[[≈ 7.666, 0], [0, ≈ 0.7853981634]]"),
+        ("A[1, 1]", "≈ 2.7688"),
+        ("det(A)", "≈ 2.454"),
+    ] {
+        assert_eq!(shows(&doc, text), shown, "{text}");
+    }
+}
+
+#[test]
+fn a_shaped_rows_column_is_marked_and_rounded() {
+    let rounded = |lines: &[&str]| match column(lines) {
+        Display::Shown(shown) => match shown.result {
+            Some(Worked::Rounded(inner)) => *inner,
+            other => panic!("{lines:?}: {other:?}"),
+        },
+        other => panic!("{lines:?}: {other:?}"),
+    };
+    let parts = |x: f64, y: Expr| vec![Expr::Num(Number::Approx(x)), y];
+    let point = "P = (integrate(max(t, -t), t, -1, 2), 3)";
+    assert_eq!(rounded(&[point]), Worked::Tuple(parts(2.5, Expr::int(3))));
+    assert_eq!(rounded(&[ROOTS, "v = vector(a, 1)"]), Worked::Column(parts(2.7688, Expr::int(1))));
+    for lines in [&[ROOTS, "A = [[a, 1], [0, 1]]"][..], &[ROOTS, "A = [[a, 1], [0, 1]]", "A*A"]] {
+        assert!(matches!(rounded(lines), Worked::Matrix(_)), "{lines:?}");
+    }
+    // a coordinate or entry that doesn't settle is said, not dropped
+    for (line, start) in [
+        ("R = (integrate(1/max(t, -t), t, -1, 1), 1)", "the x coordinate: can't tell: "),
+        ("M = [[1, integrate(1/max(t, -t), t, -1, 1)], [0, 1]]", "entry [1, 2]: can't tell: "),
+    ] {
+        let shown = column(&[line]);
+        assert!(matches!(&shown, Display::Error(why) if why.starts_with(start)), "{shown:?}");
+    }
+}
+
+#[test]
+fn a_file_stores_the_text_not_the_errors() {
+    let doc = written(&[ROOTS, "P = (a, integrate(max(t, -t), t, -1, 2))"]);
+    let text = document::script::to_script(&doc);
+    assert!(!text.contains("approx") && !text.contains('≈'), "{text}");
+    let again = document::script::load_script(&Document::default(), &text).doc;
+    assert_eq!(shows(&again, "P"), "(≈ 2.7688, ≈ 2.5)");
+}
+
+proptest! {
+    #[test]
+    fn what_uses_a_constant_claims_no_wrong_digit(
+        (text, exact, size) in known(),
+        k in -30..30i32,
+        m in -30..30i32,
+    ) {
+        let (line, used) = (format!("a = {text}"), format!("b = {k}*a + {m}"));
+        let doc = written(&[&line, &used]);
+        let (k, m) = (f64::from(k), f64::from(m));
+        for (asked, exact, size) in [
+            ("a".to_string(), exact, size),
+            ("b".to_string(), k * exact + m, k.abs() * size + m.abs()),
+            (format!("{k}*a + {m}"), k * exact + m, k.abs() * size + m.abs()),
+            ("a - b".to_string(), exact * (1.0 - k) - m, size * (1.0 + k.abs()) + m.abs()),
+        ] {
+            let Some(shown) = show(&doc, &asked).value else { continue }; // `a` is refused
+            // an exact value (0*a) is printed as one
+            if shown.starts_with("≈ ") {
+                prop_assert!(
+                    every_digit_is_right(&shown, exact, 1e-13 * size),
+                    "{line}, {used}: {asked} {shown}, exactly {exact}"
+                );
+            } else {
+                prop_assert!(
+                    shown.starts_with("can't tell: ") || shown.parse::<f64>().is_ok(),
+                    "{line}, {used}: {asked} {shown}"
+                );
+            }
+        }
     }
 }

@@ -13,6 +13,7 @@ use crate::lang::error::Result;
 use crate::lang::expr::{Expr, Func, Func2};
 use crate::lang::verdict::Verdict;
 use crate::numeric::adaptive::{self, Failure, Fineness, Sample, breakpoints, ordered};
+use crate::numeric::alternating;
 use crate::numeric::compile::{
     Evaluate, Node, compile, compile_complex, eval_node, infinity_as_written, integral_within,
     work_per_sample,
@@ -22,14 +23,21 @@ use crate::numeric::scalar::Scalar;
 
 /// The most work one value may take, in node evaluations (a sample counts its integrand's
 /// nodes; an integral inside counts its own samples).
-const BUDGET: f64 = 30_000_000.0;
+pub(crate) const BUDGET: f64 = 30_000_000.0;
 
 /// The same for a value that is worked out again on every change: a constant's, which a
 /// slider inside it moves, and a row's in the display column.
-const CONSTANT_BUDGET: f64 = 1_000_000.0;
+pub(crate) const CONSTANT_BUDGET: f64 = 1_000_000.0;
 
 /// The relative error of the special functions (special.rs: 1e-13).
 const SPECIAL: f64 = 2e-13;
+
+/// A constant that is only known to within `error` of `value` (definitions/set/uncertain.rs).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Known {
+    pub(crate) value: Complex,
+    pub(crate) error: f64,
+}
 
 /// A numeric value with the estimate of its error.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,37 +51,53 @@ pub struct Estimate {
 /// `None` when it has none, and is worked out as any other number. `complex` as for
 /// `compile_complex`. Its errors are `compile`'s.
 pub fn estimate(expr: &Expr, complex: bool) -> Result<Option<Verdict<Estimate>>> {
-    estimate_within(expr, complex, BUDGET)
+    estimate_within(expr, complex, &[], BUDGET)
 }
 
-/// `estimate` with a constant's work limit (definitions/set.rs): quick enough to be worked
-/// out again as a slider moves, or as a line is typed.
+/// `estimate` with a constant's work limit (definitions/set/uncertain.rs): quick enough to be
+/// worked out again as a slider moves, or as a line is typed.
 pub fn estimate_constant(expr: &Expr, complex: bool) -> Result<Option<Verdict<Estimate>>> {
-    estimate_within(expr, complex, CONSTANT_BUDGET)
+    estimate_within(expr, complex, &[], CONSTANT_BUDGET)
 }
 
-fn estimate_within(expr: &Expr, complex: bool, budget: f64) -> Result<Option<Verdict<Estimate>>> {
+/// `estimate` of an expression in `known`, names each with its value and error: with any of
+/// them it has an answer, integral or not.
+pub(crate) fn estimate_within(
+    expr: &Expr,
+    complex: bool,
+    known: &[(String, Known)],
+    budget: f64,
+) -> Result<Option<Verdict<Estimate>>> {
     // one input that nothing names: slot 0, where the work left and the first stop are kept
-    let inputs = [""];
-    Ok(if complex {
+    let mut inputs = vec![""];
+    inputs.extend(known.iter().map(|(name, _)| name.as_str()));
+    Ok(if complex || known.iter().any(|(_, known)| known.value.im != 0.0) {
         let compiled = compile_complex(expr, &inputs)?;
-        run::<Complex>(compiled.root(), compiled.slot_count(), budget)
+        run::<Complex>(compiled.root(), compiled.slot_count(), known, budget)
     } else {
         let compiled = compile(expr, &inputs)?;
-        run::<f64>(compiled.root(), compiled.slot_count, budget)
+        run::<f64>(compiled.root(), compiled.slot_count, known, budget)
     })
 }
 
-fn run<V: Plain>(root: &Node, slot_count: usize, budget: f64) -> Option<Verdict<Estimate>>
+fn run<V: Plain>(
+    root: &Node,
+    slot_count: usize,
+    known: &[(String, Known)],
+    budget: f64,
+) -> Option<Verdict<Estimate>>
 where
     Bounded<V>: Evaluate,
 {
-    if !integral_within(root) {
+    if known.is_empty() && !integral_within(root) {
         return None;
     }
     let mut slots = vec![Bounded::<V>::constant(0.0); slot_count];
     slots[0] = Bounded::constant(budget);
     slots[0].error = 0.0; // how many integrals are around the one being worked out
+    for (slot, (_, known)) in slots[1..].iter_mut().zip(known) {
+        *slot = Bounded::new(V::of(known.value), known.error);
+    }
     let result = eval_node(root, &mut slots);
     let value = result.value.complex();
     Some(match slots[0].stop {
@@ -473,6 +497,12 @@ where
                 }
                 Err(Failure::AllZero) => zeros = Some(Failure::AllZero),
                 Err(failure) => {
+                    if let Some(found) = slow_tail(f, slot, range, failure, slots) {
+                        value = value + found.value;
+                        error += found.error;
+                        seen = true;
+                        continue;
+                    }
                     if let Some(stop) = stop_of(failure, range) {
                         note(slots, stop);
                     }
@@ -538,21 +568,8 @@ where
     let work = work_per_sample(f);
     slots[0].error = around + 1.0;
     let mut sample = |x: f64| {
-        if slots[0].stop.is_some() {
-            return None;
-        }
-        let left = slots[0].value.complex().re - work;
-        slots[0].value = V::constant(left);
-        if left < 0.0 {
-            note(slots, IntegralStop::TooCostly);
-            return None;
-        }
-        slots[slot] = Bounded::new(V::constant(range.t(x)), 0.0);
-        let y = eval_node(f, slots);
-        if slots[0].stop.is_some() {
-            return None;
-        }
-        let z = y.value.complex();
+        let y = sample_at(f, slot, range.t(x), work, slots)?;
+        let z = y.value;
         Some(Sample {
             value: Complex::new(range.weighted(x, z.re), range.weighted(x, z.im)),
             error: range.weighted(x, y.error),
@@ -560,6 +577,67 @@ where
     };
     let found = adaptive::integrate(&points, &mut sample);
     slots[0].error = around;
+    found
+}
+
+/// f at t, counted against the work left; `None` when there is none, or an integral inside
+/// has stopped.
+fn sample_at<V: Plain>(f: &Node, slot: usize, t: f64, work: f64, slots: &mut [Bounded<V>]) -> Option<Sample>
+where
+    Bounded<V>: Evaluate,
+{
+    if slots[0].stop.is_some() {
+        return None;
+    }
+    let left = slots[0].value.complex().re - work;
+    slots[0].value = V::constant(left);
+    if left < 0.0 {
+        note(slots, IntegralStop::TooCostly);
+        return None;
+    }
+    slots[slot] = Bounded::new(V::constant(t), 0.0);
+    let y = eval_node(f, slots);
+    if slots[0].stop.is_some() {
+        return None;
+    }
+    Some(Sample { value: y.value.complex(), error: y.error })
+}
+
+/// An infinite piece the rule couldn't settle, as an alternating series of lobes
+/// (`alternating.rs`), when it is seen to be one: for an integral inside no other. `None`
+/// leaves the rule's own failure to be said.
+#[inline(never)]
+fn slow_tail<V: Plain>(
+    f: &Node,
+    slot: usize,
+    range: Range,
+    failure: Failure,
+    slots: &mut [Bounded<V>],
+) -> Option<adaptive::Integral>
+where
+    Bounded<V>: Evaluate,
+{
+    let (start, way) = match range {
+        Range::Finite => return None,
+        Range::Above(a) => (a, 1.0),
+        Range::Below(b) => (b, -1.0),
+    };
+    let unsettled = match failure {
+        Failure::NotSettling(_) | Failure::TooManyPieces => true,
+        Failure::Undefined(_) | Failure::AllZero | Failure::Stopped => false,
+    };
+    if !unsettled || slots[0].error > 0.0 {
+        return None;
+    }
+    let work = work_per_sample(f);
+    slots[0].error = 1.0;
+    let mut sample = |u: f64| sample_at(f, slot, start + way * u, work, slots);
+    let found = alternating::tail(&mut sample, |sample, zero| {
+        adaptive::integrate(&breakpoints(0.0, zero, Fineness::Medium), sample)
+    });
+    slots[0].error = 0.0;
+    // running out of work here is not why there is no value
+    slots[0].stop = None;
     found
 }
 

@@ -8,163 +8,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod uncertain;
+
+use uncertain::complex_expr;
+pub use uncertain::exact_complex;
+pub(crate) use uncertain::{constant, finished};
+
 use crate::cas::calculus::substitute_all;
-use crate::cas::simplify::simplify;
 use crate::definitions::grid::PointGrid;
-use crate::lang::cause::{Cause, IntegralStop};
 use crate::lang::components::{component_name, rewrite_values, visible_name};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, mentions, size};
+use crate::lang::expr::{Expr, MAX_DEPTH, MAX_SIZE, depth, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
-use crate::lang::verdict::Verdict;
 use crate::matrix::value::Matrix;
-use crate::numeric::bounded::{Estimate, estimate_constant};
-use crate::numeric::compile::{compile, compile_complex};
-use crate::numeric::complex::Complex;
+use crate::numeric::bounded::Known;
 use crate::types::value::{NumberSet, Shape, Space, Type, set_of};
 use crate::vectors::shaped::Shaped;
-
-/// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
-/// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body
-/// that doesn't work out to a finite number is an error.
-///
-/// With a numeric integral in it, the value is the adaptive rule's (`numeric/bounded.rs`), and
-/// an integral that can't tell is the error, with its reason. Its error estimate isn't kept:
-/// what uses the constant takes the value as it is.
-pub(crate) fn constant_value(body: &Expr, text: &str) -> Result<Number> {
-    let value = match simplify(body).expr {
-        Expr::Num(n) => n,
-        Expr::Const(_)
-        | Expr::Var(_)
-        | Expr::Neg(_)
-        | Expr::Bin(..)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => {
-            let compiled = compile(body, &[])?;
-            Number::Approx(if compiled.integrates() {
-                integral_value(body, false)?.re
-            } else {
-                compiled.eval(&[])
-            })
-        }
-    };
-    if !value.to_f64().is_finite() {
-        return Err(MathError::new(format!("{text} isn't a number (it works out to {})", value.to_f64())));
-    }
-    Ok(value)
-}
-
-/// A constant from its worked-out body: real (`constant_value`), or complex when `i` is left in
-/// it. A complex one is exact when its arithmetic is (`c = -0.8 + 0.156i`, `(1 + i)^2`), else
-/// approximate; one whose imaginary part comes out 0 is real (`|3 + 4i|`, `e^(i*pi)`).
-pub(crate) fn constant(body: &Expr, text: &str) -> Result<Resolved> {
-    if !mentions(body, Constant::I) {
-        return Ok(Resolved::Constant(constant_value(body, text)?));
-    }
-    let exact = exact_complex(&simplify(body).expr).filter(|parts| parts.iter().all(Number::is_exact));
-    let [re, im] = match exact {
-        Some(parts) => parts,
-        // the body as written, which takes each function's principal branch
-        None => {
-            let compiled = compile_complex(body, &[])?;
-            let z = if compiled.integrates() { integral_value(body, true)? } else { compiled.eval(&[]) };
-            let z = z.without_rounding();
-            [Number::Approx(z.re), Number::Approx(z.im)]
-        }
-    };
-    let z = Complex::new(re.to_f64(), im.to_f64());
-    if !(z.re.is_finite() && z.im.is_finite()) {
-        return Err(MathError::new(format!("{text} isn't a number (it works out to {} + {}i)", z.re, z.im)));
-    }
-    Ok(if im.to_f64() == 0.0 { Resolved::Constant(re) } else { Resolved::ComplexConstant { re, im } })
-}
-
-/// The value of a constant with a numeric integral in it: the estimate, or why there is
-/// none. Out of the frames of a constant without one.
-#[inline(never)]
-fn integral_value(body: &Expr, complex: bool) -> Result<Complex> {
-    let why = match estimate_constant(body, complex)? {
-        Some(Verdict::Found(found)) => {
-            let Estimate { value, error } = found.value;
-            // 0 to within an error that is itself about 0
-            if value.abs() <= error && error <= 1e-9 {
-                return Ok(Complex::new(0.0, 0.0));
-            }
-            // a value that isn't a number is the caller's to report
-            if error <= 0.05 * value.abs() || !value.abs().is_finite() {
-                return Ok(value);
-            }
-            Cause::NumericIntegral(IntegralStop::NoDigits).to_string()
-        }
-        Some(Verdict::CantTell(why)) => why.cause.to_string(),
-        Some(Verdict::None(proof)) => proof.to_string(),
-        None => unreachable!("the body was compiled and has an integral"),
-    };
-    Err(MathError::new(format!("can't tell: {why}")))
-}
-
-/// `[a, b]` when `expr` is a + b·i by arithmetic alone: numbers and `i`, added, multiplied
-/// and divided (by a number), as Canon writes a complex number. `None` for anything with a
-/// function, a variable or another constant in it.
-#[must_use]
-pub fn exact_complex(expr: &Expr) -> Option<[Number; 2]> {
-    let zero = || Number::int(0);
-    let fold = |op, a: &Number, b: &Number| Number::fold(op, a, b);
-    match expr {
-        Expr::Num(n) => Some([n.clone(), zero()]),
-        Expr::Const(Constant::I) => Some([zero(), Number::int(1)]),
-        Expr::Neg(a) => {
-            let [re, im] = exact_complex(a)?;
-            Some([-re, -im])
-        }
-        Expr::Bin(op, a, b) => {
-            let ([a, b], [c, d]) = (exact_complex(a)?, exact_complex(b)?);
-            match op {
-                BinOp::Add | BinOp::Sub => Some([fold(*op, &a, &c)?, fold(*op, &b, &d)?]),
-                BinOp::Mul => {
-                    let re = fold(BinOp::Sub, &fold(BinOp::Mul, &a, &c)?, &fold(BinOp::Mul, &b, &d)?)?;
-                    let im = fold(BinOp::Add, &fold(BinOp::Mul, &a, &d)?, &fold(BinOp::Mul, &b, &c)?)?;
-                    Some([re, im])
-                }
-                // by a real number only: Canon writes no other quotient
-                BinOp::Div if d.to_f64() == 0.0 => {
-                    Some([fold(BinOp::Div, &a, &c)?, fold(BinOp::Div, &b, &c)?])
-                }
-                BinOp::Div | BinOp::Pow => None,
-            }
-        }
-        Expr::Const(Constant::Pi | Constant::E | Constant::Inf)
-        | Expr::Var(_)
-        | Expr::Call(..)
-        | Expr::Call2(..)
-        | Expr::Diff(..)
-        | Expr::Integrate { .. }
-        | Expr::RootSum { .. }
-        | Expr::Sum { .. }
-        | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => None,
-    }
-}
-
-/// re + i·im written out: `-0.8 + 0.156*i`, `2 - i`, `3*i`. Built directly, since it's
-/// written at every use of the constant.
-fn complex_expr(re: &Number, im: &Number) -> Expr {
-    let (negative, size) = (im.is_negative(), if im.is_negative() { -im.clone() } else { im.clone() });
-    let i = Expr::Const(Constant::I);
-    let imaginary = if size.is_int(1) { i } else { Expr::bin(BinOp::Mul, Expr::Num(size), i) };
-    if re.to_f64() == 0.0 {
-        return if negative { Expr::negate(imaginary) } else { imaginary };
-    }
-    let op = if negative { BinOp::Sub } else { BinOp::Add };
-    Expr::bin(op, Expr::Num(re.clone()), imaginary)
-}
 
 /// What a defined constant becomes when it's worked out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,6 +188,12 @@ pub struct Definitions {
     /// Each ordinary function's body as typed: a call with a square matrix for a parameter
     /// works it out again with that parameter a matrix (R3g, the shape from the call site).
     pub(crate) bodies: BTreeMap<String, String>,
+    /// The constants (coordinates and entries too) whose value is only known to within an
+    /// error, by name (set/uncertain.rs).
+    pub(crate) uncertain: BTreeMap<String, Known>,
+    /// The same definitions read with those constants left as their names, for working out
+    /// what is printed with their errors (`holding`). `None` while there is none.
+    pub(crate) held: Option<Box<Definitions>>,
 }
 
 impl Definitions {

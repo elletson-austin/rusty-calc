@@ -85,6 +85,12 @@ impl Shaped {
         Type::value(Space::reals(self.dimension()).over(set_of(&self.parts)))
     }
 
+    /// The same tag with `parts` in place of the entries, as they are (as many of them).
+    pub(crate) fn with_parts(&self, parts: Vec<Expr>) -> Shaped {
+        assert_eq!(parts.len(), self.parts.len(), "a shaped value keeps its size");
+        Shaped { tag: self.tag, parts }
+    }
+
     /// The same entries under another tag: `vector(P)`, and a vector drawn as a dot.
     #[must_use]
     pub fn with_tag(&self, tag: Tag) -> Shaped {

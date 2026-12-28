@@ -26,7 +26,7 @@ pub fn math_of(shown: &Shown) -> Math {
     }
     if let Some(result) = &shown.result {
         // a numeric integral's value follows `≈`, not `=`
-        if matches!(result, Worked::Approximate(_)) {
+        if matches!(result, Worked::Approximate(_) | Worked::Rounded(_)) {
             parts.push(Math::atom(AtomKind::Relation, "≈"));
             parts.push(worked(result, shown));
         } else {
@@ -163,6 +163,7 @@ fn written(side: &Written, shown: &Shown) -> Math {
 fn worked(result: &Worked, shown: &Shown) -> Math {
     match result {
         Worked::Formula(expr) | Worked::Approximate(expr) => from_expr(expr, &shown.vectors),
+        Worked::Rounded(inner) => worked(inner, shown),
         Worked::Solved(answer) => crate::solved_math::solved_math(answer, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),

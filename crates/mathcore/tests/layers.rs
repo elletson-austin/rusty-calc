@@ -143,6 +143,7 @@ const NUMERIC_RANKS: [(&str, u32); 28] = [
     ("quadrature", 1),
     ("coefficient", 1),
     ("adaptive", 4),
+    ("alternating", 5),
     ("contours", 2),
     ("scalar", 2),
     ("complex", 3),

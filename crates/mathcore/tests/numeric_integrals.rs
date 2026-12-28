@@ -198,3 +198,30 @@ fn a_defined_integral_that_cant_tell_stores_nothing() {
         assert!(problem.contains("can't tell: ") && problem.contains(why), "{body}: {problem}");
     }
 }
+
+#[test]
+fn slow_tails_are_summed_between_their_zeros() {
+    let pi = std::f64::consts::PI;
+    let at = |f: &str, lo: f64, hi: f64| match estimate(&over(f, lo, hi), false).unwrap().unwrap() {
+        Verdict::Found(found) => found.value,
+        other => panic!("{f}: {other:?}"),
+    };
+    // the Fresnel integral's tail, ∫₀^∞ sin t/√t = √(π/2)
+    right(at("sin(t)/sqrt(t)", 0.0, INF), (pi / 2.0).sqrt(), 8);
+    right(at("sin(-t)/sqrt(-t)", -INF, 0.0), (pi / 2.0).sqrt(), 8);
+    // (the integrand is even: the whole line is twice the half)
+    right(at("t*sin(t)/(1 + t^2)", -INF, INF), pi / std::f64::consts::E, 8);
+    // no closed form to compare: two starts of one tail differ by what lies between
+    for f in ["sin(t)/(t + sqrt(t))", "cos(t)/ln(t + 2)"] {
+        let (whole, rest) = (at(f, 0.0, INF), at(f, 10.0, INF));
+        let between = at(f, 0.0, 10.0);
+        let off = (whole.value.re - rest.value.re - between.value.re).abs();
+        assert!(off <= whole.error + rest.error + between.error, "{f}: {off}, {whole:?}, {rest:?}");
+        assert!(whole.error < 1e-6, "{f}: {whole:?}");
+    }
+    // what doesn't fall to 0 has no value
+    for f in ["sin(t)*(1 + 1/(1 + t))", "sin(t)*(0.001 + 1/(1 + t))", "max(sin(t), -sin(t))/(1 + t)"] {
+        let answer = estimate(&over(f, 0.0, INF), false).unwrap().unwrap();
+        assert!(matches!(answer, Verdict::CantTell(_)), "{f}: {answer:?}");
+    }
+}

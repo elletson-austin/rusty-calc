@@ -3250,3 +3250,56 @@ fn a_diagram_of_the_deepest_rule_runs_together() {
         assert_eq!((dots, early), (40 * 51, 0));
     });
 }
+
+fn slow_tails_stop_at_their_limits() {
+    for f in [
+        "sin(t)/(1 + t)^0.001",
+        "sin(1000000*t)/(1 + t)",
+        "sin(t^3)/(1 + t)^0.1",
+        "sin(1/(1 + t))*sin(t)",
+        "sin(e^t)/(1 + t)",
+        "floor(sin(t))/(1 + t)",
+        "besselJ(1000, t)/(1 + t)^0.1",
+        "integrate(sin(s)/(1 + s + t), s, 0, inf)",
+        "sum(sin(n*t)/n, n, 1, 100000)/(1 + t)",
+    ] {
+        for bounds in ["0, inf", "-inf, inf"] {
+            let text = format!("integrate({f}, t, {bounds})");
+            let shown = text.clone();
+            let said = on_small_stack(120, move || estimated(&text));
+            assert!(!said.is_empty(), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn many_definitions_from_an_uncertain_constant_stay_bounded() {
+    let mut lines = vec![
+        "a0 = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)".to_string(),
+        "P0 = (a0, integrate(max(t, -t), t, -1, 2))".to_string(),
+        "A0 = [[a0, 1], [0, a0]]".to_string(),
+    ];
+    let letter = |i: usize| char::from(b'a' + u8::try_from(i).expect("under 26"));
+    for i in 0..25 {
+        let (c, before) = (letter(i), if i == 0 { "0".to_string() } else { letter(i - 1).to_string() });
+        let constant = if i == 0 { "a0".to_string() } else { format!("k{before}") };
+        lines.push(format!("k{c} = {constant}*1.01 + 1"));
+        lines.push(format!("f{c}(x) = x*k{c} + A0[1, 1]"));
+        let point = if i == 0 { "P0".to_string() } else { format!("Q{before}") };
+        lines.push(format!("Q{c} = {point} + (k{c}, 1)"));
+    }
+    // a matrix squared over and over: its entries are written out, until that is too large
+    let mut before = "A0".to_string();
+    for i in 0..20 {
+        lines.push(format!("B{} = {before}*{before}", letter(i)));
+        before = format!("B{}", letter(i));
+    }
+    let problems = on_small_stack(120, move || {
+        let defs: Vec<_> =
+            lines.iter().map(|l| mathcore::parse_definition(l).expect("a definition")).collect();
+        let (defs, problems) = mathcore::Definitions::resolve_each(&defs);
+        assert!(defs.holding().is_some());
+        problems.iter().take(3 + 75).filter(|p| p.is_some()).count()
+    });
+    assert_eq!(problems, 0);
+}

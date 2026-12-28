@@ -2,12 +2,13 @@
 //! which rows can be drawn with `arrows`. Pure, like every action.
 
 use mathcore::{
-    Definitions, Expr, Matrix, Refusal, Shaped, Tag, Verdict, eigen_call, field_operation, parse_matrix,
-    parse_shaped, vector_call, vector_operation_value,
+    Constant, Definitions, Expr, Matrix, Refusal, Shaped, Tag, Verdict, eigen_call, field_operation,
+    mentions, parse_matrix, parse_shaped, vector_call, vector_operation_value,
 };
 
 use crate::actions::{self, Outcome};
 use crate::document::{Document, ObjectId};
+use crate::held::held_part;
 use crate::reading::Item;
 
 /// `show`, and a whole call of a vector field is shown as its vector: `show F(1, 2, 3)` →
@@ -41,8 +42,14 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     }
     // a field operation (R3c): `show curl(F)` → `vector(-1, -1, -1)`, its components worked out
     if let Some(field) = field_operation(text, doc.resolved()) {
+        let held = doc.resolved().holding().and_then(|held| field_operation(text, held));
+        let held = held.and_then(Result::ok).map(|(_, parts)| parts);
         return match field {
-            Ok((_, parts)) => show_parts(doc, text, &parts, "vector"),
+            Ok((_, parts)) => {
+                let held = |index: usize| held.as_ref().and_then(|held| held.get(index));
+                let parts = parts.iter().enumerate().map(|(index, part)| (part, held(index)));
+                show_parts(doc, text, parts, "vector")
+            }
             // the plane's curl is a scalar: `show curl(F)` is `show`'s, as `show div(F)` is
             Err(e) => {
                 let scalar = actions::show(doc, text);
@@ -71,17 +78,42 @@ fn show_shaped(doc: &Document, text: &str, shaped: &Shaped) -> Outcome<Option<St
         Tag::Point => "",
         Tag::Vector => "vector",
     };
-    show_parts(doc, text, shaped.parts(), word)
+    let held = doc.resolved().holding().map(|held| parse_shaped(text, held)).transpose();
+    let held = match held {
+        Ok(held) => held.flatten(),
+        Err(e) => return actions::fail(doc, e.to_string()),
+    };
+    let held = |index: usize| held.as_ref().and_then(|held| held.parts().get(index));
+    let parts = shaped.parts().iter().enumerate().map(|(index, part)| (part, held(index)));
+    show_parts(doc, text, parts, word)
+}
+
+/// One coordinate or entry as `show` prints it: from `held`, the same one as the held reading
+/// has it, when a constant's error is to be carried into it.
+fn show_part(doc: &Document, part: &Expr, held: Option<&Expr>) -> Outcome<Option<String>> {
+    let Some(held) = held_part(part, held, doc.resolved()) else {
+        return actions::show(doc, &part.to_string());
+    };
+    match actions::held_text(doc.resolved(), held, mentions(part, Constant::I)) {
+        Ok(value) => actions::done(doc.clone(), Some(value), String::new()),
+        Err(e) => actions::fail(doc, e.to_string()),
+    }
 }
 
 /// A matrix as nested rows, `[[1, 2], [3, 4]]`, each entry worked out by `show`, and the
 /// conditions it holds under after it.
 fn show_matrix(doc: &Document, text: &str, matrix: &Matrix) -> Outcome<Option<String>> {
+    let held = doc.resolved().holding().map(|held| parse_matrix(text, held)).transpose();
+    let held = match held {
+        Ok(held) => held.flatten(),
+        Err(e) => return actions::fail(doc, e.to_string()),
+    };
     let mut rows = Vec::with_capacity(matrix.row_count());
-    for row in matrix.rows() {
+    for (r, row) in matrix.rows().iter().enumerate() {
         let mut entries = Vec::with_capacity(row.len());
-        for entry in row {
-            let shown = actions::show(doc, &entry.to_string());
+        for (c, entry) in row.iter().enumerate() {
+            let held = held.as_ref().and_then(|held| held.rows().get(r)?.get(c));
+            let shown = show_part(doc, entry, held);
             match shown.value {
                 Some(value) => entries.push(value),
                 None => return shown,
@@ -170,10 +202,15 @@ pub fn is_vector_row(doc: &Document, row: ObjectId) -> bool {
 
 /// `text = word(…)`: each of `parts` worked out by `show`, written `word(a, b)` (a point's
 /// word is empty: `(a, b)`).
-fn show_parts(doc: &Document, text: &str, parts: &[Expr], word: &str) -> Outcome<Option<String>> {
-    let mut values = Vec::with_capacity(parts.len());
-    for part in parts {
-        let shown = actions::show(doc, &part.to_string());
+fn show_parts<'a>(
+    doc: &Document,
+    text: &str,
+    parts: impl Iterator<Item = (&'a Expr, Option<&'a Expr>)>,
+    word: &str,
+) -> Outcome<Option<String>> {
+    let mut values = Vec::new();
+    for (part, held) in parts {
+        let shown = show_part(doc, part, held);
         match shown.value {
             Some(value) => values.push(value),
             None => return shown,

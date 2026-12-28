@@ -1,8 +1,11 @@
 //! The math commands: show and solve.
 
 use mathcore::{
-    Cause, Complex, Estimate, IntegralStop, Number, Verdict, compile_complex, estimate, exact_complex,
+    Cause, Complex, Definitions, Estimate, IntegralStop, Number, Verdict, compile_complex, estimate,
+    exact_complex,
 };
+
+use crate::held::held_expr;
 
 use super::*;
 
@@ -18,6 +21,11 @@ use super::*;
 #[must_use]
 pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
     let result = crate::display::worked_out(text, doc.resolved()).and_then(|(expr, simplified)| {
+        // a constant with an error of its own: from the reading that names it
+        let complex = mentions(&expr, Constant::I) || mentions(&simplified.expr, Constant::I);
+        if let Some(held) = held_expr(text, doc.resolved(), &simplified.expr)? {
+            return held_text(doc.resolved(), &held, complex);
+        }
         let closed = free_vars(&simplified.expr).is_empty() && !matches!(simplified.expr, Expr::Num(_));
         // an exact complex number is shown as it is, a + b·i
         let exact =
@@ -28,7 +36,6 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
         }
         // a value: from the expression as worked out, which is undefined wherever a guard
         // would fail
-        let complex = mentions(&expr, Constant::I) || mentions(&simplified.expr, Constant::I);
         if let Some(found) = estimate(&expr, complex)? {
             Ok(estimated_text(found))
         } else if complex {
@@ -54,6 +61,17 @@ pub fn show(doc: &Document, text: &str) -> Outcome<Option<String>> {
 }
 
 const CANT_TELL: &str = "can't tell";
+
+/// The value of an expression from the held reading, as `show` prints it: with its constants'
+/// errors carried into it.
+pub(crate) fn held_text(defs: &Definitions, held: &Expr, complex: bool) -> mathcore::Result<String> {
+    // a number that is exact whatever the constants are (`a - a`)
+    if matches!(held, Expr::Num(_)) {
+        return Ok(held.to_string());
+    }
+    let found = defs.estimate(held, complex)?.expect("a held value uses an uncertain constant");
+    Ok(estimated_text(found))
+}
 
 /// A value with a numeric integral in it, as `show` prints it: `≈ 0.8862269255`, or
 /// `can't tell: …`.

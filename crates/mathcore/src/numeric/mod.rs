@@ -9,6 +9,7 @@
 //! never the top (equations, sampling): those use it.
 
 pub(crate) mod adaptive;
+pub(crate) mod alternating;
 pub(crate) mod bounded;
 mod coefficient;
 pub(crate) mod compile;

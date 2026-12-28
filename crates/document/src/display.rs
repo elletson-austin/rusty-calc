@@ -16,12 +16,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::held::{held_expr, rounded_matrix, rounded_shaped};
 use mathcore::{
     BinOp, Cause, Constant, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK,
     FoundEquilibria, IntegralStop, Matrix, Number, Refusal, Simplified, Solved, Syntax, Tag, Verdict,
-    compile, component_name, eigen_call, estimate_constant, expand_calculus, free_vars, is_map, mentions,
-    parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, spell_greek,
-    split_tuple,
+    compile, component_name, eigen_call, expand_calculus, free_vars, is_map, mentions, parse_with,
+    range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, spell_greek, split_tuple,
 };
 
 use crate::actions::{Supported, supported};
@@ -77,6 +77,9 @@ pub enum Worked {
     /// A value worked out with a numeric integral: written after `≈`, with only the digits
     /// its error supports (at most six, as a decimal is shown here).
     Approximate(Expr),
+    /// A point's, vector's or matrix's numbers, some known only to within an error: written
+    /// after `≈`, those with only the digits their error supports.
+    Rounded(Box<Worked>),
     /// A point's coordinates.
     Tuple(Vec<Expr>),
     /// A vector's, or a vector field's, components: a column (Step 9c).
@@ -407,6 +410,7 @@ fn vectors_as_columns(
             Worked::Tuple(parts) => Worked::Column(parts),
             other @ (Worked::Formula(_)
             | Worked::Approximate(_)
+            | Worked::Rounded(_)
             | Worked::Column(_)
             | Worked::Matrix(_)
             | Worked::Solved(_)
@@ -420,25 +424,30 @@ fn vectors_as_columns(
         }
         return (written, result);
     }
-    let Some(shaped) = defs.shaped(name) else { return (written, result) };
+    let Some(shaped) = defs.shaped(name) else {
+        let rounded = defs.matrix(name).zip(defs.holding().and_then(|held| held.matrix(name)));
+        let rounded = rounded.and_then(|(plain, held)| rounded_matrix(plain, held, defs));
+        return (written, rounded.or(result));
+    };
+    let worked: fn(Vec<Expr>) -> Worked = match shaped.tag() {
+        Tag::Point => Worked::Tuple,
+        Tag::Vector => Worked::Column,
+    };
+    let rounded = rounded_shaped(name, defs, worked);
     match &written[1] {
         // a point written as its coordinates is its own display
-        Written::Tuple(_) if shaped.tag() == Tag::Point => (written, None),
+        Written::Tuple(_) if shaped.tag() == Tag::Point => (written, rounded),
         Written::Formula(Syntax::Call { name, args, .. }) if name == "vector" && args.len() > 1 => {
             written[1] = Written::Column(args.clone());
-            (written, None)
+            (written, rounded)
         }
         Written::Formula(_)
         | Written::Tuple(_)
         | Written::Column(_)
         | Written::Text(_)
         | Written::Map { .. } => {
-            let parts = shaped.parts().to_vec();
-            let worked = match shaped.tag() {
-                Tag::Point => Worked::Tuple(parts),
-                Tag::Vector => Worked::Column(parts),
-            };
-            (written, Some(worked))
+            let plain = worked(shaped.parts().to_vec());
+            (written, Some(rounded.unwrap_or(plain)))
         }
     }
 }
@@ -485,38 +494,55 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
     if !matches!(syntax, Syntax::Matrix(_))
         && let Some(matrix) = crate::vector_rows::matrix_of(text, defs)
     {
-        return Some(Worked::Matrix(matrix));
+        let held = defs.holding().and_then(|held| crate::vector_rows::matrix_of(text, held));
+        let rounded = held.and_then(|held| rounded_matrix(&matrix, &held, defs));
+        return Some(rounded.unwrap_or(Worked::Matrix(matrix)));
     }
     if !has_operation(syntax) {
         return constant_value(text, syntax, defs);
     }
-    worked_out(text, defs).ok().map(|(expr, simplified)| {
-        integral_result(&expr, &simplified).unwrap_or_else(|| Worked::Formula(simplified.to_expr()))
-    })
+    let (expr, simplified) = worked_out(text, defs).ok()?;
+    integral_result(text, &expr, &simplified, defs)
+        .unwrap_or_else(|| Some(Worked::Formula(simplified.to_expr())))
 }
 
-/// A value with no variables and a numeric integral in it, as `show` would give it but to the
-/// column's six digits: `≈` and what its error supports, or why it can't tell. `None` for
-/// anything else.
-fn integral_result(expr: &Expr, simplified: &Simplified) -> Option<Worked> {
-    if !free_vars(expr).is_empty() || matches!(simplified.expr, Expr::Num(_)) {
+/// A value with no variables and a numeric integral or an uncertain constant in it, as `show`
+/// would give it but to the column's six digits: `≈` and what its error supports, or why it
+/// can't tell. `None` for anything else; `Some(None)` where there is no value to show.
+fn integral_result(
+    text: &str,
+    expr: &Expr,
+    simplified: &Simplified,
+    defs: &Definitions,
+) -> Option<Option<Worked>> {
+    if !free_vars(&simplified.expr).is_empty() {
+        return None;
+    }
+    let held = match held_expr(text, defs, &simplified.expr) {
+        Ok(held) => held,
+        Err(_) => return Some(None),
+    };
+    if let Some(exact @ Expr::Num(_)) = &held {
+        return Some(Some(Worked::Formula(exact.clone())));
+    }
+    if held.is_none() && (!free_vars(expr).is_empty() || matches!(simplified.expr, Expr::Num(_))) {
         return None;
     }
     let complex = mentions(expr, Constant::I) || mentions(&simplified.expr, Constant::I);
-    let why = match estimate_constant(expr, complex).ok()?? {
+    let why = match defs.estimate_constant(held.as_ref().unwrap_or(expr), complex).ok()?? {
         Verdict::Found(found) => match supported(found.value, 6) {
-            Some(Supported::Digits(re, im)) => return Some(Worked::Approximate(number(&re, &im)?)),
+            Some(Supported::Digits(re, im)) => return Some(number(&re, &im).map(Worked::Approximate)),
             Some(Supported::Number(_)) => return None,
             None => Cause::NumericIntegral(IntegralStop::NoDigits).into(),
         },
-        Verdict::None(proof) => return Some(Worked::Unanswered(Refusal::None(proof.to_string()))),
+        Verdict::None(proof) => return Some(Some(Worked::Unanswered(Refusal::None(proof.to_string())))),
         Verdict::CantTell(why) => why,
     };
-    Some(Worked::Unanswered(Refusal::CantTell(why)))
+    Some(Some(Worked::Unanswered(Refusal::CantTell(why))))
 }
 
 /// Two parts, each written as a number, as the expression `a + b*i`.
-fn number(re: &str, im: &str) -> Option<Expr> {
+pub(crate) fn number(re: &str, im: &str) -> Option<Expr> {
     let real = |text: &str| text.parse().ok().map(|x| Expr::Num(Number::Approx(x)));
     if im == "0" {
         return real(re);
@@ -537,8 +563,8 @@ fn constant_value(text: &str, syntax: &Syntax, defs: &Definitions) -> Option<Wor
     if !free_vars(&expr).is_empty() {
         return None;
     }
-    if let Some(worked) = integral_result(&expr, &simplified) {
-        return Some(worked);
+    if let Some(worked) = integral_result(text, &expr, &simplified, defs) {
+        return worked;
     }
     let value = simplified.to_expr();
     if matches!(value, Expr::Num(_)) {

@@ -30,7 +30,7 @@ use std::fmt;
 use crate::plot::axis::Axis;
 
 use crate::definitions::grid;
-use crate::definitions::set::{Constants, Definitions, Resolved, constant as constant_of};
+use crate::definitions::set::{Constants, Definitions, Resolved};
 use crate::lang::components::{
     component_name, operation_operand, rewrite_values, split_tuple, vector_operation, visible_name,
 };
@@ -38,12 +38,27 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 use crate::lang::number::Number;
+use crate::numeric::bounded::Known;
 use crate::work_out::grid_out::{grid_value, values_on_grid};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::call_out::of_matrices_parameters;
 use crate::work_out::shape_out::{Value, constant, constant_matrix, parse_value, parse_value_and_inputs};
 use crate::work_out::{parse, parse_body, parse_keeping, vector_operation_parts};
+
+mod hold;
+
+/// A definition worked out, and the errors of the constants it defines.
+pub(crate) struct Resolution {
+    pub(crate) value: Resolved,
+    pub(crate) known: Vec<(String, Known)>,
+}
+
+impl From<Resolved> for Resolution {
+    fn from(value: Resolved) -> Resolution {
+        Resolution { value, known: Vec::new() }
+    }
+}
 
 /// The most definitions at once. Every name is tried at every letter while tokenizing,
 /// so this keeps tokenizing fast.
@@ -335,9 +350,7 @@ impl Definitions {
         let mut resolved = Definitions::default();
         for name in &order {
             let def = by_name[name.as_str()];
-            let value = resolved.resolve(def).map_err(|e| MathError::new(format!("In {name}: {e}")))?;
-            resolved.add(name, value);
-            resolved.note_body(name, def.params(), def.body());
+            resolved.define(name, def).map_err(|e| MathError::new(format!("In {name}: {e}")))?;
         }
         resolved.order = order;
         Ok(resolved)
@@ -417,12 +430,8 @@ impl Definitions {
                 problems[i] = Some(Problem::UsesBroken(broken));
                 continue;
             }
-            match resolved.resolve(&considered[i]) {
-                Ok(value) => {
-                    resolved.add(name, value);
-                    resolved.note_body(name, considered[i].params(), considered[i].body());
-                    resolved.order.push(name.clone());
-                }
+            match resolved.define(name, &considered[i]) {
+                Ok(()) => resolved.order.push(name.clone()),
                 Err(e) => problems[i] = Some(Problem::Invalid(e)),
             }
         }
@@ -449,53 +458,59 @@ impl Definitions {
         }
         (resolved, problems)
     }
-    /// `def` worked out against the definitions resolved so far.
-    fn resolve(&self, def: &Definition) -> Result<Resolved> {
+    /// `def` worked out against the definitions resolved so far, and the errors of the
+    /// constants it defines.
+    pub(crate) fn resolve(&self, def: &Definition) -> Result<Resolution> {
         let params: BTreeSet<String> = def.params.iter().cloned().collect();
         if let Some(grid) = grid_value(&def.body, def.is_function(), self)? {
-            return Ok(Resolved::Grid(grid));
+            return Ok(Resolved::Grid(grid).into());
         }
         if let Some(values) = values_on_grid(&def.body, &def.params, self)? {
-            return Ok(values);
+            return Ok(values.into());
         }
         if let Some(texts) = def.vector_parts() {
-            return self.resolve_vector(def, &texts, &params);
+            return self.resolve_vector(def, &texts, &params).map(Resolution::from);
         }
         if def.vector_length().is_some() {
             // the whole body is an operation giving a vector field (Step 9b)
             return Ok(Resolved::Vector {
                 params: def.params.clone(),
                 parts: vector_operation_parts(&def.name, &def.body, &def.params, self)?,
-            });
+            }
+            .into());
         }
         let body = if def.params.is_empty() {
             // a constant: a number, or a point or vector (Step 9c)
             match parse_value_and_inputs(&def.body, self, &params)? {
                 (Value::Scalar(body), inputs) if inputs.is_empty() => body,
                 // a number of a Jacobian's (`D = det(J)`) is a function of its inputs, as J is
-                (Value::Scalar(body), inputs) => return self.function_of_inputs(def, body, inputs),
-                (Value::Shaped(shaped), _) => return Ok(Resolved::Shaped(constant(shaped)?)),
+                (Value::Scalar(body), inputs) => {
+                    return self.function_of_inputs(def, body, inputs).map(Resolution::from);
+                }
+                (Value::Shaped(shaped), _) => return self.shaped_value(def, constant(shaped, self)?),
                 // any matrix is constant but a Jacobian, a matrix of formulas in the variables
                 // it took partials in (D2), which are its inputs (R3a)
                 (Value::Matrix(matrix), inputs) if inputs.is_empty() => {
-                    return Ok(Resolved::Matrix { matrix: constant_matrix(matrix)?, inputs });
+                    return self.matrix_value(def, constant_matrix(matrix, self)?);
                 }
-                (Value::Matrix(matrix), inputs) => return Ok(Resolved::Matrix { matrix, inputs }),
+                (Value::Matrix(matrix), inputs) => return Ok(Resolved::Matrix { matrix, inputs }.into()),
             }
         } else {
             // R3g: a function of matrices (`f(A) = det(A)`), or one giving a matrix
             if let Some((kinds, gives)) = of_matrices_parameters(&def.name, &def.body, &def.params, self)? {
-                return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone(), gives });
+                return Ok(Resolved::OfMatrices { params: kinds, body: def.body.clone(), gives }.into());
             }
             match parse_body(&def.body, self, &def.params, Constants::Values) {
                 Ok(body) => body,
                 Err(e) => match parse_value(&def.body, self, &params) {
-                    Ok(Value::Matrix(matrix)) => return matrix_function(def, matrix),
+                    Ok(Value::Matrix(matrix)) => {
+                        return matrix_function(def, matrix, self).map(Resolution::from);
+                    }
                     Ok(Value::Scalar(_) | Value::Shaped(_)) | Err(_) => return Err(e),
                 },
             }
         };
-        let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
+        let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !self.may_use(v, &params)).collect();
         if !stray.is_empty() {
             let stray = stray.join(", ");
             return Err(MathError::new(if def.params.is_empty() {
@@ -507,10 +522,10 @@ impl Definitions {
         if def.params.is_empty() {
             // exact when its arithmetic is (`a = 1/3`, `a = 0.1 + 0.2`); otherwise the
             // approximate value (`a = sqrt(2)`, `a = 2*pi`); complex if `i` is left in it
-            return constant_of(&body, &def.body);
+            return self.constant_value_of(def, &body);
         }
         let naming_constants = parse_body(&def.body, self, &def.params, Constants::Names)?;
-        Ok(Resolved::Function { params: def.params.clone(), body, naming_constants })
+        Ok(Resolved::Function { params: def.params.clone(), body, naming_constants }.into())
     }
 
     /// `def`, with no parameters, worked out to `body` in `inputs` (the variables of the
@@ -518,7 +533,7 @@ impl Definitions {
     /// (`det` keeps its operand's input, R3b).
     fn function_of_inputs(&self, def: &Definition, body: Expr, inputs: Vec<String>) -> Result<Resolved> {
         let params: BTreeSet<String> = inputs.iter().cloned().collect();
-        let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
+        let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !self.may_use(v, &params)).collect();
         if !stray.is_empty() {
             return Err(MathError::new(format!(
                 "unknown variable(s) {}: {} is in {} only",
@@ -553,7 +568,8 @@ impl Definitions {
         for (text, axis) in texts.iter().zip(["x", "y", "z"]) {
             let in_component = |e: MathError| MathError::new(format!("In {name}'s {axis} component: {e}"));
             let body = parse_body(text, self, &def.params, Constants::Values).map_err(in_component)?;
-            let stray: Vec<String> = free_vars(&body).into_iter().filter(|v| !params.contains(v)).collect();
+            let stray: Vec<String> =
+                free_vars(&body).into_iter().filter(|v| !self.may_use(v, params)).collect();
             if !stray.is_empty() {
                 return Err(in_component(MathError::new(format!(
                     "unknown variable(s) {}: a function uses only its parameters",
@@ -569,9 +585,14 @@ impl Definitions {
 
 /// `def`, a function whose body worked out to `matrix` (R3g, `R(theta) = [[…]]`): a function
 /// giving a matrix, its entries in its parameters only.
-fn matrix_function(def: &Definition, matrix: crate::matrix::value::Matrix) -> Result<Resolved> {
+fn matrix_function(
+    def: &Definition,
+    matrix: crate::matrix::value::Matrix,
+    defs: &Definitions,
+) -> Result<Resolved> {
+    let params: BTreeSet<String> = def.params.iter().cloned().collect();
     let stray: BTreeSet<String> =
-        matrix.rows().iter().flatten().flat_map(free_vars).filter(|v| !def.params.contains(v)).collect();
+        matrix.rows().iter().flatten().flat_map(free_vars).filter(|v| !defs.may_use(v, &params)).collect();
     if !stray.is_empty() {
         let stray: Vec<String> = stray.into_iter().collect();
         return Err(MathError::new(format!(

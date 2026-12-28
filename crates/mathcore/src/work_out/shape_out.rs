@@ -133,7 +133,7 @@ pub(crate) fn parse_value_and_inputs(
 pub fn parse_shaped(text: &str, defs: &Definitions) -> Result<Option<Shaped>> {
     match parse_value(text, defs, &BTreeSet::new())? {
         Value::Scalar(_) | Value::Matrix(_) => Ok(None),
-        Value::Shaped(shaped) => constant(shaped).map(Some),
+        Value::Shaped(shaped) => constant(shaped, defs).map(Some),
     }
 }
 
@@ -149,11 +149,12 @@ pub fn parse_matrix(text: &str, defs: &Definitions) -> Result<Option<Matrix>> {
 
 /// `matrix` if its entries use no variables: like a point, a defined matrix is constant (a
 /// slider is a constant).
-pub(crate) fn constant_matrix(matrix: Matrix) -> Result<Matrix> {
+pub(crate) fn constant_matrix(matrix: Matrix, defs: &Definitions) -> Result<Matrix> {
     let mut stray = BTreeSet::new();
     for entry in matrix.rows().iter().flatten() {
         stray.extend(crate::lang::expr::free_vars(entry));
     }
+    stray.retain(|name| !defs.may_use(name, &BTreeSet::new()));
     if stray.is_empty() {
         return Ok(matrix);
     }
@@ -164,11 +165,12 @@ pub(crate) fn constant_matrix(matrix: Matrix) -> Result<Matrix> {
 }
 
 /// `shaped` if it uses no variables: a point or vector is constant (a slider is a constant).
-pub(crate) fn constant(shaped: Shaped) -> Result<Shaped> {
+pub(crate) fn constant(shaped: Shaped, defs: &Definitions) -> Result<Shaped> {
     let mut stray = BTreeSet::new();
     for part in shaped.parts() {
         stray.extend(crate::lang::expr::free_vars(part));
     }
+    stray.retain(|name| !defs.may_use(name, &BTreeSet::new()));
     if stray.is_empty() {
         return Ok(shaped);
     }

@@ -303,6 +303,28 @@ smooth lies under it.
 Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5)` prints
 `inf`, and `integrate(sign(t - 0.50001), t, -1, 2)` prints `nan`: the antiderivative has a /0.
 
+### Slow tails, as built (2026-12-27, round 33)
+
+An integral to ±inf that the rule can't settle, whose integrand goes on oscillating
+(`sin(t)/(t + sqrt(t))`, `cos(t)/ln(t + 2)`), is summed between its zeros
+(`numeric/alternating.rs`): the lobes make an alternating series, and two neighbouring m-fold
+averages of its partial sums bracket its sum when the m-th and (m+1)-th differences of the
+lobes' sizes keep their signs (Euler's transformation). Only for a real integrand, an
+integral inside no other, and only after the rule has failed. 20 lobes are looked at, of 32
+to 256.
+
+**Seen, not proven.** That the lobes alternate, fall and have differences of signs (−1)ʲ is
+checked on the last 20 and assumed for the rest. That they fall to 0 (not to a constant, where
+the integral diverges) can't be seen from finitely many: it is assumed from the lobes getting
+no wider and |f| falling by a tenth or more at each of five points out to a million times as
+far as the last lobe. An integrand that levels off farther out than that gets a value it has
+not got.
+
+**Refused** ("can't tell", as before): lobes that don't fall (`max(sin(t), -sin(t))/(1 + t)`
+has one sign), a level that isn't 0 (`sin(t)*(1 + 1/t)`), widening lobes (`sin(pi*ln(t))/t`),
+|f| that doesn't fall (`sin(t^2)`, whose lobes fall only because they narrow), a fall too
+slow to see (`sin(t)/ln(ln(t + 9))`).
+
 ### A constant defined by an integral
 
 - **The value** of `a = integrate(…)` (real or complex, definitions/set.rs) is the adaptive
@@ -314,11 +336,36 @@ Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5
   million: a slider inside the integral works it out on every drag tick. Measured, release,
   `k` over 60 values: about 1 ms when it settles easily, up to 46 ms when it can't. So an
   integral near that limit can be a number to `show` and "too much work" as a constant.
-- **What is still claimed.** A constant is a plain number; its error isn't kept. So `show a`,
-  `show 2*a` and a column row that only uses `a` (`a + 1`) print it as any approximate
-  number, with all its digits, also when only five of them are right
-  (∫₀¹ 1/√|t − 0.3|: `approx(2.7687651172980456)`, the column of `a` itself `≈ 2.7688`).
+- **What is still claimed** is in "Constants' errors", below.
 
-Not covered: a point's coordinates and a matrix's entries defined by integrals are still the
-fixed rule's (an unsettled coordinate too); so are numeric solve, critical points,
-equilibria and cursor values.
+#### Constants' errors, as built (2026-12-27, round 33)
+
+A constant's error is kept and carried to what is printed. `Number` and `Expr` didn't change.
+
+- **Kept** (`definitions/uncertain.rs`): the definitions remember, by name, the value and error
+  of each constant, coordinate and matrix entry that has one: from a numeric integral, or from
+  another such constant (`b = 2*a`; a complex one's error is one distance for both parts).
+  A body that arithmetic alone settles (`a - a`, `0*a`) is exact again. One whose error leaves
+  nothing (`1000000*a - 2768765`, `floor(100000*a)`) is "can't tell", as an integral is.
+- **The held reading.** From the first such constant on, the definitions are kept a second time
+  with those names left as names (`Definitions::holding`): a function's body, a point's and a
+  matrix's are read with them. What is printed is read there and evaluated with the errors
+  (`Definitions::estimate`); plots and exact work read the values as before. So no operation
+  was told about errors: `show 2*a`, `f(2)`, `det(A)`, `P + Q`, `sum(n*a, n, 1, 3)` all go
+  through the one `Bounded` evaluator.
+- **Printed**: `show` (ten digits) and the display column (six) mark `≈` and keep the digits
+  the error supports, on each numeric part of a point, vector or matrix in `show`. The column
+  puts one `≈` before the whole point, vector or matrix (`Worked::Rounded`), so an exact part
+  beside a numeric one stands after it too.
+- **Coordinates and entries** with a numeric integral are the adaptive rule's, stored as
+  numbers (plots and drags use them), and one that can't tell is the definition's error, naming
+  the part. Before, it was the fixed rule's value, and one that didn't settle was dropped.
+- **Independent errors.** Two uses of one constant are bounded separately (first order, no
+  correlation): `b - 2*a` with `b = 2*a` is "can't tell", not 0, when a's error is large.
+- **Work.** A file with no such constant does nothing new. With one, each later function is
+  read twice; a constant made from others adds no integration. Slider timings are in the
+  round's report.
+- **Still claimed** (all digits printed): a formula with a variable left in it, which is exact
+  work (`show a*x`, `diff(a*x^2, x)`); `eigen`, whose numbers come from the CAS; numeric
+  solve, critical points, equilibria and cursor values. `solve` and `rank` treat the value
+  as any approximate number.

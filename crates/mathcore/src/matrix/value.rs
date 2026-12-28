@@ -134,6 +134,15 @@ impl Matrix {
     }
 
     /// How many rows.
+    /// The same matrix with `rows` (of the same shape) as its entries: entries worked out
+    /// to numbers, the conditions kept.
+    #[must_use]
+    pub fn with_rows(&self, rows: Vec<Vec<Expr>>) -> Matrix {
+        let shape = |rows: &[Vec<Expr>]| (rows.len(), rows.first().map_or(0, Vec::len));
+        assert_eq!(shape(&rows), shape(&self.rows), "a matrix keeps its shape");
+        Matrix { rows, conditions: self.conditions.clone() }
+    }
+
     #[must_use]
     pub fn row_count(&self) -> usize {
         self.rows.len()
