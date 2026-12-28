@@ -279,19 +279,23 @@ fn companions(blocks: &[&[i64]]) -> String {
 
 #[test]
 fn a_cubic_that_does_not_factor_has_its_eigenvalues_and_vectors() {
-    let text = eigen("eigen([[2, 1, 0], [1, 2, 1], [0, 1, 3]])");
+    let matrix = "eigen([[2, 1, 0], [1, 2, 1], [0, 1, 3]])";
+    let text = eigen(matrix);
+    // M2: the first two vectors are shorter with cos²φ = (1 + cos 2φ)/2; the third would
+    // be only as short, and stays
     assert_eq!(
         text,
         "λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 4*pi/3) ≈ 0.75302: \
-         vector(28*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)^2/9 - 2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 \
-         - 11/9, 2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 - 2/3, 1); \
+         vector(-2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 + 14*cos(2*(4*pi - acos(-sqrt(7)/14))/3)/9 \
+         + 1/3, 2*cos(-4*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 - 2/3, 1); \
          λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3 - 2*pi/3) ≈ 2.44504: \
-         vector(-28*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)^2/9 + 2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 \
-         + 11/9, -2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 + 2/3, -1); \
+         vector(2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/9 - 14*cos(2*(2*pi - acos(-sqrt(7)/14))/3)/9 \
+         - 1/3, -2*cos(-2*pi/3 + acos(-sqrt(7)/14)/3)*sqrt(7)/3 + 2/3, -1); \
          λ = 7/3 + 2*sqrt(7)/3*cos(acos(-(sqrt(7)/14))/3) ≈ 3.80194: \
          vector(28*cos(acos(-sqrt(7)/14)/3)^2/9 - 2*cos(acos(-sqrt(7)/14)/3)*sqrt(7)/9 - 11/9, \
          2*cos(acos(-sqrt(7)/14)/3)*sqrt(7)/3 - 2/3, 1)"
     );
+    check_listed(matrix, 3, 1);
 }
 
 #[test]

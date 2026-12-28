@@ -7495,3 +7495,30 @@ proptest! {
         }
     }
 }
+
+// M2 (round 35): an eigenvector's entry may be written with the double angle.
+
+proptest_divided! { 4;
+    /// Every eigenvector `eigen` lists for a 3×3 matrix of small whole numbers, the cubic
+    /// formula's included, is one: A·v = λv as numbers.
+    #[test]
+    fn eigenvectors_of_three_by_three_matrices_satisfy_av_equals_lambda_v(
+        a in prop::collection::vec(prop::collection::vec(-3i32..=3, 3), 3),
+    ) {
+        let rows: Vec<String> = a.iter().map(|r| format!("[{}, {}, {}]", r[0], r[1], r[2])).collect();
+        let text = format!("eigen([{}])", rows.join(", "));
+        let found = mathcore::eigen_call(&text, &mathcore::Definitions::default());
+        let Ok(Some(verdict)) = found else { panic!("{text}: {found:?}") };
+        let Some(eigen) = verdict.into_found() else { return Ok(()) };
+        for line in eigen.lines().expect("numbers") {
+            for v in &line.directions {
+                prop_assert!(v.iter().any(|x| x.abs() > 1e-9), "{}: a zero vector", text);
+                for (row, x) in a.iter().zip(v) {
+                    let av: f64 = row.iter().zip(v).map(|(&m, y)| f64::from(m) * y).sum();
+                    let size = 1.0 + v.iter().fold(0.0f64, |s, y| s.max(y.abs()));
+                    prop_assert!((av - line.value * x).abs() < 1e-7 * size, "{}: {:?}", text, v);
+                }
+            }
+        }
+    }
+}

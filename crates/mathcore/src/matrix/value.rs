@@ -9,7 +9,9 @@
 //! inverse(A), rref(A) matrices; the pivots' determinant D, where it can be 0, is a guard
 //! ```
 //!
-//! `det`, `inverse`, `rref` and `rank` are `cas/fraction_free.rs`'s `reduce` (the one home of
+//! `det`, `inverse`, `rref` and `rank` of exact fractions are `cas/field_matrix.rs`'s
+//! elimination over the fractions (M1). With a letter or a root in an entry, and where a
+//! number gets too big there, they are `cas/fraction_free.rs`'s `reduce` (the one home of
 //! elimination over expressions) plus a reading of what it returns: for entries with
 //! parameters the answer holds where the pivot determinant D isn't 0, and says so
 //! (`{a*d - b*c ≠ 0}`), as `solve` does. A matrix carries those conditions with it, so that
@@ -21,9 +23,12 @@
 use std::fmt;
 
 use crate::cas::canon::Canon;
+use crate::cas::field_matrix::{FieldMatrix, first};
 use crate::cas::fraction_free::{Reduced, reduce};
+use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, mentions, size};
+use crate::lang::number::Number;
 use crate::lang::syntax::MAX_MATRIX;
 use crate::settled::{check_divisor, settled};
 use crate::types::value::{Space, Type, set_of};
@@ -314,6 +319,9 @@ impl Matrix {
     pub(crate) fn determinant(&self, name: &str) -> Result<Expr> {
         self.need_square("det", name)?;
         let n = self.row_count();
+        if let Some(det) = self.over_fractions().and_then(|m| m.determinant(first).ok()) {
+            return Ok(Expr::guarded(number(det), self.conditions.clone()));
+        }
         let reduced = match self.reduced(self.column_count()) {
             Ok(reduced) => reduced,
             // entries that aren't polynomials (a Jacobian's -1/x²): 2×2 and 3×3 by cofactors
@@ -356,6 +364,10 @@ impl Matrix {
     /// parameters, under the condition that it isn't (`{a*d - b*c ≠ 0}`).
     pub(crate) fn inverse(&self, name: &str) -> Result<Matrix> {
         self.need_square("inverse", name)?;
+        let singular = || MathError::new(format!("{name} has no inverse: its determinant is 0"));
+        if let Some(Ok(found)) = self.over_fractions().map(|m| m.inverse(first)) {
+            return Matrix::with_conditions(numbers(found.ok_or_else(singular)?), self.conditions.clone());
+        }
         let n = self.row_count();
         let mut augmented = self.canons()?;
         for (i, row) in augmented.iter_mut().enumerate() {
@@ -365,7 +377,7 @@ impl Matrix {
         }
         let reduced = reduce(&augmented, n).map_err(|e| MathError::new(format!("inverse: {e}")))?;
         if reduced.pivots.len() < n {
-            return Err(MathError::new(format!("{name} has no inverse: its determinant is 0")));
+            return Err(singular());
         }
         let d = reduced.determinant.to_expr().ok_or_else(too_big)?;
         let rows = reduced
@@ -522,6 +534,10 @@ impl Matrix {
     /// The reduced row echelon form: pivots 1, zero rows last. For parameters it is the
     /// generic one, under the condition that the pivots' determinant isn't 0.
     pub(crate) fn rref(&self) -> Result<Matrix> {
+        let width = self.column_count();
+        if let Some(Ok(echelon)) = self.over_fractions().map(|m| m.reduced(width, first)) {
+            return Matrix::with_conditions(numbers(echelon.rows), self.conditions.clone());
+        }
         let reduced = self.reduced(self.column_count())?;
         let d = reduced.determinant.to_expr().ok_or_else(too_big)?;
         let mut rows = Vec::with_capacity(self.row_count());
@@ -546,11 +562,25 @@ impl Matrix {
     /// The number of pivots: the rank (for parameters, the generic one, under the
     /// condition that the pivots' determinant isn't 0).
     pub(crate) fn rank(&self) -> Result<Expr> {
+        let count = |pivots: usize| i64::try_from(pivots).expect("at most MAX_MATRIX pivots");
+        if let Some(Ok(rank)) = self.over_fractions().map(|m| m.rank(first)) {
+            return Ok(Expr::guarded(Expr::int(count(rank)), self.conditions.clone()));
+        }
         let reduced = self.reduced(self.column_count())?;
         let mut conditions = self.conditions.clone();
         add_all(&mut conditions, reduced.guards()?);
-        let count = i64::try_from(reduced.pivots.len()).expect("at most MAX_MATRIX pivots");
-        Ok(Expr::guarded(Expr::int(count), conditions))
+        Ok(Expr::guarded(Expr::int(count(reduced.pivots.len())), conditions))
+    }
+
+    /// The entries, when every one is an exact fraction.
+    pub(crate) fn fractions(&self) -> Option<Vec<Vec<Rational>>> {
+        let number = |e: &Expr| Canon::of(e).and_then(|c| c.exact_number());
+        self.rows.iter().map(|row| row.iter().map(number).collect()).collect()
+    }
+
+    /// `fractions`, to eliminate in.
+    fn over_fractions(&self) -> Option<FieldMatrix<Rational>> {
+        Some(FieldMatrix::new(self.fractions()?, self.column_count(), Rational::ONE))
     }
 
     fn need_square(&self, word: &str, name: &str) -> Result<()> {
@@ -608,6 +638,14 @@ impl fmt::Display for Matrix {
     }
 }
 
+fn number(q: Rational) -> Expr {
+    Expr::Num(Number::Exact(q))
+}
+
+fn numbers(rows: Vec<Vec<Rational>>) -> Vec<Vec<Expr>> {
+    rows.into_iter().map(|row| row.into_iter().map(number).collect()).collect()
+}
+
 /// Σ aᵢ·bᵢ over `terms`.
 fn dot(terms: impl Iterator<Item = (Expr, Expr)>) -> Expr {
     let mut sum: Option<Expr> = None;
@@ -659,3 +697,6 @@ fn odd(order: &[usize]) -> bool {
     }
     inversions % 2 == 1
 }
+
+#[cfg(test)]
+mod tests;
