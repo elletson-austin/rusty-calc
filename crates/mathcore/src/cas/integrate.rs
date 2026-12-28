@@ -36,6 +36,7 @@ mod closed_forms;
 mod definite;
 mod ends;
 mod one_base;
+mod pieces;
 mod radicals;
 mod steps;
 mod substitution;

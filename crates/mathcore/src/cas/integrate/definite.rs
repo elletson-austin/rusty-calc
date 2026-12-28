@@ -2,8 +2,11 @@
 //! F(a) where f and F are sure to be continuous from a to b.
 
 use super::ends::{self, Limit};
+use super::pieces;
 use super::zero_divisor::not_divided_by_zero;
-use super::{add, antiderivative_verdict, depends_on, mul, poly_in, power_of, rational, replace, var};
+use super::{
+    Integrated, add, antiderivative_verdict, depends_on, mul, poly_in, power_of, rational, replace, var,
+};
 use crate::cas::calculus::substitute;
 use crate::cas::canon::{Canon, Piece};
 use crate::cas::enclose;
@@ -30,19 +33,42 @@ use crate::lang::verdict::{Proof, Verdict};
 /// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4).
 #[must_use]
 pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
+    let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
+    if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
+        return failed(e);
+    }
+    // F, once it's asked for: the pieces want it too
+    let mut own = None;
+    let whole =
+        on_interval(f, &mut || own.get_or_insert_with(|| antiderivative_verdict(f, t)).clone(), t, lo, hi);
+    if !matches!(whole, Verdict::CantTell(_)) {
+        return whole;
+    }
+    // across a singularity or a jump: piece by piece (`pieces`); else why the whole isn't
+    match pieces::split(f, own, t, lo, hi) {
+        Some(found @ (Verdict::Found(_) | Verdict::None(_))) => found,
+        Some(Verdict::CantTell(_)) | None => whole,
+    }
+}
+
+/// `definite` with no point between the bounds where f or F fails, given F.
+pub(super) fn on_interval(
+    f: &Expr,
+    antiderivative: &mut dyn FnMut() -> Result<Verdict<Integrated>, MathError>,
+    t: &str,
+    lo: &Expr,
+    hi: &Expr,
+) -> Verdict<Expr> {
     let not_continuous = |part: Part| {
         let bounds = Box::new([lo.clone(), hi.clone()]);
         Verdict::CantTell(Cause::NotContinuous { part, bounds }.into())
     };
     let failed = |e: MathError| Verdict::CantTell(Cause::Error(Box::new(e)).into());
-    if let Err(e) = Var::new(t).map(|_| ()).and_then(|()| not_divided_by_zero(f)) {
-        return failed(e);
-    }
     if jumps_in(f, t) {
         return not_continuous(Part::Integrand);
     }
     let Some(proper) = continuity(f, t, lo, hi) else { return not_continuous(Part::Integrand) };
-    let antiderivative = match antiderivative_verdict(f, t) {
+    let antiderivative = match antiderivative() {
         Ok(Verdict::Found(found)) => found.value.result,
         Ok(Verdict::None(proof)) => {
             return Verdict::CantTell(Cause::NoElementaryForm(Box::new(proof)).into());
@@ -69,7 +95,7 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     // F at an end: put in where F is continuous there, else its limit from inside
     let at = |bound: &Expr, other: &Expr| -> Result<Limit, MathError> {
         if closed || defined_between(&rest, t, bound, bound) {
-            substitute(&antiderivative, t, bound).map(Limit::Value)
+            substitute(unguarded, t, bound).map(Limit::Value)
         } else {
             Ok(ends::limit(unguarded, t, bound, other))
         }
@@ -96,9 +122,10 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     }
 }
 
-/// Whether `e` has a step function of t: it may jump where it has no condition that says so.
+/// Whether `e` has a step function of t, or cases: it may jump where it has no condition that says so.
 fn jumps_in(e: &Expr, t: &str) -> bool {
     matches!(e, Expr::Call(Func::Floor | Func::Ceil | Func::Sign, u) if depends_on(u, t))
+        || matches!(e, Expr::Piecewise { .. }) && depends_on(e, t)
         || children(e).into_iter().any(|c| jumps_in(c, t))
 }
 
@@ -120,7 +147,7 @@ fn root_sums_continuous(e: &Expr, t: &str, lo: &Expr, hi: &Expr) -> bool {
 }
 
 /// `e` with every root sum 0.
-fn without_root_sums(e: &Expr) -> Expr {
+pub(super) fn without_root_sums(e: &Expr) -> Expr {
     if matches!(e, Expr::RootSum { .. }) {
         return Expr::int(0);
     }
@@ -171,7 +198,7 @@ fn angle(f: Func, v: &Expr) -> Option<Expr> {
 /// must be defined (no division by x, root, log, …: Canon notes none) and no guard. A piece
 /// with no variable (x/2 notes 2 ≠ 0) is the same at every point, so it can't make an
 /// answer wrong on part of an interval.
-fn defined_everywhere(e: &Expr) -> bool {
+pub(super) fn defined_everywhere(e: &Expr) -> bool {
     varying_pieces(e).is_some_and(|pieces| pieces.is_empty())
 }
 
@@ -218,7 +245,7 @@ fn continuity(e: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Option<bool> {
 }
 
 /// The pieces of `f` that have a variable, as conditions.
-fn conditions_of(f: &Expr) -> Option<Vec<Condition>> {
+pub(super) fn conditions_of(f: &Expr) -> Option<Vec<Condition>> {
     varying_pieces(f)?.iter().map(condition_of).collect()
 }
 

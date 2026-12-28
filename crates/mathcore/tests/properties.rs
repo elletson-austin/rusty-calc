@@ -6561,3 +6561,70 @@ proptest! {
         prop_assert!((re - want.re).hypot(im - want.im) <= 1e-9 * (1.0 + want.re.hypot(want.im)));
     }
 }
+
+// Definite integrals across singularities and jumps (cas/integrate/pieces.rs): an exact
+// answer agrees with a quadrature of each piece between the integers, where every point of
+// these integrands is, and "diverges" is said exactly of those with a pole in [a, b].
+
+/// ∫ f from a to b by the tanh-sinh rule, for an f smooth between them.
+fn tanh_sinh(f: &mathcore::Compiled, a: f64, b: f64) -> f64 {
+    let step = 1.0 / 64.0;
+    let mut sum = 0.0;
+    for k in -320..=320 {
+        let s = f64::from(k) * step;
+        let u = std::f64::consts::FRAC_PI_2 * s.sinh();
+        let weight = std::f64::consts::FRAC_PI_2 * s.cosh() / u.cosh().powi(2);
+        let from_end = (b - a) / (1.0 + (2.0 * u.abs()).exp());
+        let x = if u < 0.0 { a + from_end } else { b - from_end };
+        if x != a && x != b {
+            sum += weight * f.eval(&[x]);
+        }
+    }
+    sum * step * (b - a) / 2.0
+}
+
+/// A term with its point at the integer c, and whether it has a pole there.
+fn term_across(kind: u8, k: i32, c: i32) -> (String, bool) {
+    let u = format!("(t - ({c}))");
+    let text = match kind {
+        0 => format!("{k}*abs{u}"),
+        1 => format!("{k}*floor{u}*t"),
+        2 => format!("{k}*sign{u}*t^2"),
+        3 => format!("{k}/sqrt(abs{u})"),
+        4 => format!("{k}*ln(abs{u})"),
+        5 => format!("{k}/(2 + cos(t + {c}))"),
+        6 => format!("{k}*abs(t^2 - ({})) + floor(t)", c * c),
+        7 => format!("{k}/{u}^2"),
+        _ => format!("{k}/{u}"),
+    };
+    (text, kind >= 7)
+}
+
+proptest_divided! { 16;
+    #[test]
+    fn a_split_integral_is_the_sum_of_its_pieces(
+        first in (0u8..9, 1i32..=3, -2i32..=2),
+        second in (0u8..7, 1i32..=3, -2i32..=2),
+        a in -3i32..=3, b in -3i32..=3,
+    ) {
+        prop_assume!(a != b);
+        let (one, pole) = term_across(first.0, first.1, first.2);
+        let (two, _) = term_across(second.0, second.1, second.2);
+        let f = parse(&format!("{one} + {two}")).unwrap();
+        let diverges = pole && (a.min(b)..=a.max(b)).contains(&first.2);
+        match mathcore::definite(&f, "t", &Expr::int(i64::from(a)), &Expr::int(i64::from(b))) {
+            mathcore::Verdict::Found(found) => {
+                prop_assert!(!diverges, "∫ {} from {} to {} = {}", f, a, b, found.value);
+                let value = compile(&found.value, &[]).unwrap().eval(&[]);
+                let compiled = compile(&f, &["t"]).unwrap();
+                let step = if a < b { 1 } else { -1 };
+                let numeric: f64 = (0..(b - a).abs())
+                    .map(|i| tanh_sinh(&compiled, f64::from(a + step * i), f64::from(a + step * (i + 1))))
+                    .sum();
+                prop_assert!((value - numeric).abs() <= 1e-6 * (1.0 + numeric.abs()), "∫ {} from {} to {}: {} = {} vs {}", f, a, b, found.value, value, numeric);
+            }
+            mathcore::Verdict::None(proof) => prop_assert!(diverges, "∫ {} from {} to {}: {}", f, a, b, proof),
+            mathcore::Verdict::CantTell(_) => {}
+        }
+    }
+}

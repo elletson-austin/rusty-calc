@@ -150,8 +150,8 @@ pub(super) fn broken(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) ->
 }
 
 /// One thing a condition asks of one expression: ≠ 0, > 0 or ≥ 0.
-struct Need {
-    d: Expr,
+pub(super) struct Need {
+    pub(super) d: Expr,
     op: Want,
     /// The condition it is, for the closed intervals.
     condition: Condition,
@@ -167,7 +167,7 @@ enum Want {
 }
 
 /// A condition as needs, one per comparison of a chain.
-fn needs(condition: &Condition) -> Vec<Need> {
+pub(super) fn needs(condition: &Condition) -> Vec<Need> {
     let closed = |c: &Condition| Need { d: Expr::int(0), op: Want::Closed, condition: c.clone() };
     let nonzero = |e: &Expr| {
         let e = numerator(zero_where(e));

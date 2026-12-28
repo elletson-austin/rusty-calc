@@ -590,3 +590,30 @@ computed numerically and printed 9.4877…
 - **Infinite bounds** need a word for ∞ (the user's choice), then an `End` with no number:
   the same reading with x = 1/|t|, `inside` with a cut far out instead of near, and
   intervals with an infinite end (`enclose/inside.rs` has them for zeros only).
+
+## Across a singularity or a jump, as built (2026-12-27)
+
+∫₋₁¹ 1/t printed about 0; it is now "the integral diverges", ∫₋₁¹ 1/√|t| is 4, ∫₋₁² |t| is
+5/2, ∫₀² floor(t) is 1 (`integrate/pieces.rs`).
+
+- **First, the wrong answers.** floor, ceil and sign have the derivative `0 {…}`, which passed
+  u-substitution's test for 0: `integrate(floor(t), t)` was `0.5*floor(t)^2/0`. A u is now
+  skipped when u′ may be 0 on an interval (`substitution::vanishes_somewhere`: 0 under a
+  guard, floor, ceil or cases in it, or 0 where each g of its |g| and sign g has one sign).
+  F(b) − F(a) is never taken where f or F has a step or cases: by parts, F = t·ln(floor t)
+  jumps with no condition that says so (it would give 3 ln 3 for ln 2).
+- **The split.** Only when the whole interval can't tell. Candidate points: the zeros of what
+  f's and F's conditions need (`ends::needs`), and where g is whole (floor, ceil) or 0
+  (sign, |·|). Zeros: factors; polynomial factors of degree 1 and 2; `isolate` where t is
+  written once (periodic families n = −40…40). On each piece every step and |g| is written
+  as what it is there (proven by `ends::inside`), F is found, and F(b⁻) − F(a⁺) taken.
+- **Completeness is not the finder's job.** Each piece is proven continuous between its ends
+  by the same reading as a whole interval, so a missed point leaves "can't tell".
+- **Divergence:** one infinite piece is enough, unless the integrand has no value in the
+  middle of some piece (∫₋₁¹ ln t isn't an integral, so it isn't a divergent one).
+- **Bounds.** 32 points, 100 nodes of integrand, 8 steps and |·| (90 nested floors took 3 s).
+- **Also:** an end where F is continuous now gets F without f's guard put in: ∫₀¹ t/t was an
+  error inside (0 ≠ 0 at the end), and is 1.
+- **Left:** a pole at a root `isolate` and the factors don't give (1/(t⁵ + t − 1)), floor of
+  what isn't inverted (floor(sin t)), cases, `max` and `min`, bounds with letters.
+

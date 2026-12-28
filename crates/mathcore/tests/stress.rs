@@ -3076,3 +3076,37 @@ fn solves_newer_ways_are_bounded() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{text}");
     }
 }
+
+// ---- definite integrals split at interior points (cas/integrate/pieces.rs) ----
+
+#[test]
+fn integrals_split_at_many_points_are_bounded() {
+    // the points, the pieces and the integrand's size are all capped
+    let sum = |n: usize, each: &dyn Fn(usize) -> String| (1..=n).map(each).collect::<Vec<_>>().join(" + ");
+    let nest = |name: &str, n: usize| format!("{}t - 1{}", format!("{name}(").repeat(n), ")".repeat(n));
+    let shapes = [
+        "floor(1000000t)".to_string(),
+        "floor(31t)*abs(sin(31t))".to_string(),
+        "floor(e^(40t))".to_string(),
+        "1/sin(100t)".to_string(),
+        "1/cos(30t) + 1/sin(30t)".to_string(),
+        nest("abs", 90),
+        nest("floor", 90),
+        nest("sign", 90),
+        sum(30, &|k| format!("abs(t - {k}/31)")),
+        sum(30, &|k| format!("1/(t - {k}/31)")),
+        sum(12, &|k| format!("floor({k}t)")),
+        sum(8, &|k| format!("1/(2 + cos({k}t))")),
+        format!("floor(t)*({})", sum(40, &|k| format!("t^{k}"))),
+        "floor(t^30 - t)".to_string(),
+    ];
+    for f in shapes {
+        let line = format!("integrate({f}, t, 0, 7)");
+        let shown = line.clone();
+        let answered = on_small_stack(120, move || match parse(&line) {
+            Ok(e) => e.to_string(),
+            Err(e) => e.to_string(),
+        });
+        assert!(!answered.is_empty(), "{shown}");
+    }
+}
