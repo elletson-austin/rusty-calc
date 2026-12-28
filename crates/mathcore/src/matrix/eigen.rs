@@ -370,15 +370,17 @@ fn simplest(columns: &[Vec<Expr>], value: &Expr, squares: Squares) -> Stopped<Op
 /// (1 + cos 2φ)/2.
 fn halved_squares(e: &Expr) -> Expr {
     match e {
-        Expr::Bin(BinOp::Pow, base, exponent) => match &**base {
-            Expr::Call(Func::Cos, angle) if **exponent == Expr::int(2) => {
+        Expr::Bin(op, a, b) => {
+            if let (BinOp::Pow, Expr::Call(Func::Cos, angle)) = (*op, &**a)
+                && **b == Expr::int(2)
+            {
                 let twice = Expr::bin(BinOp::Mul, Expr::int(2), (**angle).clone());
                 let top = Expr::bin(BinOp::Add, Expr::int(1), Expr::call(Func::Cos, twice));
                 Expr::bin(BinOp::Div, top, Expr::int(2))
+            } else {
+                Expr::bin(*op, halved_squares(a), halved_squares(b))
             }
-            _other => e.clone(),
-        },
-        Expr::Bin(op, a, b) => Expr::bin(*op, halved_squares(a), halved_squares(b)),
+        }
         Expr::Neg(a) => Expr::negate(halved_squares(a)),
         // a cosine's square isn't inside these: its angle holds numbers alone
         Expr::Num(_)

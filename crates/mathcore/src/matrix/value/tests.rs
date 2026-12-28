@@ -71,7 +71,7 @@ fn entries(rows: usize, columns: usize) -> impl Strategy<Value = Vec<Vec<Rationa
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig::default())]
 
     #[test]
     fn det_and_inverse_of_fractions_are_as_before(e in (1usize..=6).prop_flat_map(|n| entries(n, n))) {

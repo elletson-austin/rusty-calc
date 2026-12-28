@@ -517,7 +517,7 @@ fn a_seven_by_seven_with_a_letter_is_refused_as_before() {
 }
 
 proptest::proptest! {
-    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(32))]
+    #![proptest_config(proptest::prelude::ProptestConfig::default())]
 
     #[test]
     fn large_inverses_of_random_fractions(

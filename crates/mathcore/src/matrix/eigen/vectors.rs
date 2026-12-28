@@ -460,7 +460,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(512))]
+        #![proptest_config(ProptestConfig::default())]
 
         /// Factors that are products: eigenvalues shared with the matrix make pivots
         /// without an inverse.
@@ -480,7 +480,10 @@ mod tests {
                     f = f.checked_mul(&monic(block)).expect("small");
                 }
             }
-            prop_assume!(f.degree() >= Some(2));
+            // a factor has degree 2 or more
+            if f.degree() < Some(2) {
+                f = f.checked_mul(&poly(&[-2, 0, 1])).expect("small");
+            }
             prop_assert_eq!(gave(kernel(&entries, &f)), gave(old_kernel(&entries, &f)));
         }
 

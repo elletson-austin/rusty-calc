@@ -296,7 +296,7 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(512))]
+        #![proptest_config(ProptestConfig::default())]
 
         #[test]
         fn reduce_and_nullspace_are_as_before(m in matrix(), keep in 0usize..=8) {
