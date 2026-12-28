@@ -170,6 +170,8 @@ pub(super) fn wave_of_log(factors: &[Factor], x: &str) -> Option<(Expr, Step)> {
                 | Expr::Piecewise { .. }
                 | Expr::Guarded(..) => return None,
             },
+            // √w is w^(1/2), which the canonical form writes so
+            Expr::Call(Func::Sqrt, base) => (&**base, Rational::new(1, 2)?),
             Expr::Num(_)
             | Expr::Const(_)
             | Expr::Var(_)

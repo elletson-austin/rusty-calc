@@ -1532,3 +1532,10 @@ fn an_even_function_over_the_root_of_a_quadratic() {
         let _ = found(f);
     }
 }
+
+/// The canonical form writes x^(1/2) as sqrt(x): waves of a logarithm read either.
+#[test]
+fn a_wave_of_a_logarithm_beside_a_square_root() {
+    let found = integral("sqrt(x)*sin(ln(x))");
+    assert_eq!(found, integral("x^(1/2)*sin(ln(x))"));
+}
