@@ -1206,3 +1206,34 @@ scan of [−7, 7] finds none missing), `stress.rs`'s `what_c4n_left_is_bounded`.
 - a sum whose terms with x all rise or all fall (x^odd, ln and sqrt of a line, b^(line)) has one root at most; 0, ±1…±10, a few fractions, e and 1/e are tried exactly. Found: the answer. Not: the refusal or numeric search, as before.
 
 **Guards.** tan, cot, sec and csc have real poles only, so at a number that isn't real their `defined` guard holds and is dropped. `a^x = 0` is `no real solutions {a ≠ 0}; for a = 0: every x {x > 0}`: `Solutions::nonzero` holds what must not be 0, and its zeros are cases like a root's guard. `b*a^x = 0` also needs b ≠ 0, which it did not say before.
+
+## What round 32 left, as built (2026-12-27)
+
+**Families that aren't linear in n, in a written range** (`cas/solve_preimage.rs`). n occurs
+once in `sqrt(pi*n - 1)` or `1/(pi*n)`, so the range is carried back through each operation
+around it (+, −, ×, ÷, powers k and 1/k, b^u, ln, sqrt, cbrt), by intervals that only grow.
+The whole numbers left are then checked one by one, as a linear family's are; every other n
+is proven outside. A set with no end (`sin(1/x) = 0` over −1..1), more than `MAX_CASES`, or
+an operation not in the list (abs, the trig inverses) stays a family under the range.
+Families that aren't linear share members (±sqrt(πn) at 0), so those of one answer are
+listed all together or not at all, and two values that can't be told apart keep them
+families: a root is never said twice.
+
+**x^k = a + bi** (`solve_complex.rs`, `roots_of_a_number`; k = 3..8). All k roots by de
+Moivre in real functions, |t|^(1/k)·(cos α + sin α·i) with α = (θ + 2πm)/k, so nothing
+depends on which branch a complex root takes. Textbook angles are radicals, 3π/4 among
+them; others stay cos and sin (of atan, when θ isn't a fraction of π). `isolate`'s power
+step lists them, so `(x − 1)^3 = i` has them too. k ≥ 9 is as before ("no real solutions").
+
+**A base below 0.** b^w is never 0 where it has a value (|b|^w > 0): `(-2)^x = 0` is "no
+solutions".
+
+**A factor without x that may be 0** (`factored.rs`): `a*x*ln(x) = 0` is `x = 1 {a ≠ 0};
+for a = 0: every x {x > 0}`.
+
+Quadratics in sin and cos (`sin(x)^2 + 3*sin(x)*cos(x) = 1`) were already solved, by the
+double angle (C4n's `angles.rs`): nothing to add.
+
+**Left.** `ln(x^2) = 2` gives `sqrt(e^2)`: Canon keeps a root of a power of a positive
+constant (`(2^2)^(1/2)` is 2, `sqrt(e^2)` is as written), which is simplify's to fix.
+`(-2)^x = 1` and `a*(-2)^x = 0` have no exact method.

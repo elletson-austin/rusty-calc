@@ -150,9 +150,9 @@ pub(crate) fn roots_of_a_number(t: &Expr, k: u32) -> Option<Vec<Expr>> {
 /// `0.5*i`.
 fn over_whole(z: Parts, imaginary: Ordering) -> Expr {
     let number = |n: Integer| Expr::Num(Number::Exact(Rational::from(n)));
-    let fraction = |e: &Expr| match e {
-        Expr::Num(Number::Exact(q)) if q.denom().to_i64() != Some(1) => Some(q.clone()),
-        _ => None,
+    let fraction = |e: &Expr| {
+        let Expr::Num(Number::Exact(q)) = e else { return None };
+        (q.denom().to_i64() != Some(1)).then(|| q.clone())
     };
     let re = match fraction(&z.re) {
         Some(q) => Expr::bin(BinOp::Div, number(q.numer().clone()), number(q.denom().clone())),
@@ -195,13 +195,15 @@ fn pi_times(r: &Rational) -> Expr {
 /// |t|^(1/k) from |t|² = `square_of_it`: a fraction that is a whole power is taken down
 /// (8^(1/6) is sqrt(2)).
 fn modulus_root(square_of_it: &Expr, k: u32) -> Option<Expr> {
-    let power = |base: Expr, d: u32| match d {
-        1 => Some(base),
-        2 => Some(value(Expr::call(Func::Sqrt, base))),
-        _ => {
-            let exponent = Expr::Num(Number::Exact(Rational::new(1, i128::from(d))?));
-            Some(Expr::bin(BinOp::Pow, base, exponent))
+    let power = |base: Expr, d: u32| {
+        if d == 1 {
+            return Some(base);
         }
+        if d == 2 {
+            return Some(value(Expr::call(Func::Sqrt, base)));
+        }
+        let exponent = Expr::Num(Number::Exact(Rational::new(1, i128::from(d))?));
+        Some(Expr::bin(BinOp::Pow, base, exponent))
     };
     let Some(q) = Canon::of(square_of_it).and_then(|c| c.exact_number()) else {
         return power(value(Expr::call(Func::Sqrt, square_of_it.clone())), k);

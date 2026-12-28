@@ -83,22 +83,32 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
         Some(all) => roots = all,
         None => families.extend(curved.into_iter().map(|f| under_range(f, range))),
     }
-    s.roots = in_order(roots);
+    s.roots = smallest_first(roots);
     s.families = families;
     Ok(s)
+}
+
+/// A listed root and an interval around it, when it has one: worked out once, since a
+/// fractional power costs a millisecond.
+type Placed = (Expr, Option<Interval>);
+
+fn placed(root: Expr) -> Placed {
+    let value = unguarded(root.clone()).0;
+    let around = (series(&value) <= MAX_SERIES)
+        .then(|| over(&value, Precision::new(32), "n", &Interval::point(Rational::ZERO)).ok())
+        .flatten();
+    (root, around)
 }
 
 /// `roots` and those of `more` that aren't among them; `None` when that is over `MAX_CASES`,
 /// or two can't be told to be one number or two (`sqrt(pi*n)` from two branches), so a list
 /// would risk having one root twice.
-fn merged(roots: &[Expr], more: Vec<Expr>) -> Option<Vec<Expr>> {
-    let around = |e: &Expr| enclosed(&unguarded(e.clone()).0);
-    let mut all: Vec<(Expr, Option<Interval>)> = roots.iter().map(|r| (r.clone(), around(r))).collect();
-    for root in more {
+fn merged(roots: &[Placed], more: Vec<Placed>) -> Option<Vec<Placed>> {
+    let mut all = roots.to_vec();
+    for (root, here) in more {
         if all.iter().any(|(r, _)| *r == root) {
             continue;
         }
-        let here = around(&root);
         let mut known = false;
         for (other, there) in &all {
             let apart =
@@ -112,7 +122,22 @@ fn merged(roots: &[Expr], more: Vec<Expr>) -> Option<Vec<Expr>> {
             all.push((root, here));
         }
     }
-    (all.len() <= MAX_CASES).then(|| all.into_iter().map(|(r, _)| r).collect())
+    (all.len() <= MAX_CASES).then_some(all)
+}
+
+/// Smallest first: by the intervals where they keep the roots apart, else by `in_order`,
+/// which decides every comparison and takes a second for fifty cube roots.
+fn smallest_first(mut roots: Vec<Placed>) -> Vec<Expr> {
+    if roots.iter().all(|(_, around)| around.is_some()) {
+        roots.sort_by(|a, b| a.1.as_ref().map(Interval::lo).cmp(&b.1.as_ref().map(Interval::lo)));
+        let apart = |pair: &[Placed]| {
+            pair[0].1.as_ref().zip(pair[1].1.as_ref()).is_some_and(|(a, b)| a.hi() < b.lo())
+        };
+        if roots.windows(2).all(apart) {
+            return roots.into_iter().map(|(r, _)| r).collect();
+        }
+    }
+    in_order(roots.into_iter().map(|(r, _)| r).collect())
 }
 
 /// lo ≤ value ≤ hi, as it is written.
@@ -122,18 +147,31 @@ fn between(value: Expr, range: &Range<'_>) -> Condition {
 }
 
 /// The root `value` under `own`, when it isn't proven to lie outside the range; with the
-/// range as one more condition when it isn't proven to lie inside either.
-fn kept(value: Expr, mut own: Vec<Condition>, range: &Range<'_>) -> Option<Expr> {
-    let at_most = |a: &Expr, b: &Expr| {
-        let sides = vec![a.clone(), b.clone()];
-        decided_simplified(&Condition::Compare { sides, ops: vec![Rel::LessEq] })
-    };
-    match (at_most(range.lo, &value), at_most(&value, range.hi)) {
-        (Some(false), _) | (_, Some(false)) => return None,
-        (Some(true), Some(true)) => {}
-        (None, _) | (_, None) => own.push(between(value.clone(), range)),
+/// range as one more condition when it isn't proven to lie inside either. Intervals around
+/// the three decide it at once where they are apart.
+fn kept(value: Expr, mut own: Vec<Condition>, range: &Range<'_>) -> Option<Placed> {
+    let (_, around) = placed(value.clone());
+    let ends = enclosed(range.lo).zip(enclosed(range.hi));
+    let (mut inside, mut outside) = (false, false);
+    if let Some((v, (lo, hi))) = around.as_ref().zip(ends.as_ref()) {
+        inside = lo.hi() < v.lo() && v.hi() < hi.lo();
+        outside = v.hi() < lo.lo() || hi.hi() < v.lo();
     }
-    Some(Expr::guarded(value, own))
+    if outside {
+        return None;
+    }
+    if !inside {
+        let at_most = |a: &Expr, b: &Expr| {
+            let sides = vec![a.clone(), b.clone()];
+            decided_simplified(&Condition::Compare { sides, ops: vec![Rel::LessEq] })
+        };
+        match (at_most(range.lo, &value), at_most(&value, range.hi)) {
+            (Some(false), _) | (_, Some(false)) => return None,
+            (Some(true), Some(true)) => {}
+            (None, _) | (_, None) => own.push(between(value.clone(), range)),
+        }
+    }
+    Some((Expr::guarded(value, own), around))
 }
 
 /// A family that isn't listed, with the range among its conditions, before `{n in Z}`.
@@ -156,7 +194,7 @@ fn is_linear(family: &Expr) -> bool {
 
 /// The numbers of `family` in the range; `None` when they can't be listed: it has a
 /// parameter, n can't be bounded, or there are more than `MAX_CASES`.
-fn members(family: &Expr, range: &Range<'_>) -> Result<Option<Vec<Expr>>> {
+fn members(family: &Expr, range: &Range<'_>) -> Result<Option<Vec<Placed>>> {
     let (value, own) = unguarded(family.clone());
     let Some(Condition::Integer(Expr::Var(n))) = own.last() else { return Ok(None) };
     let n = n.to_string();

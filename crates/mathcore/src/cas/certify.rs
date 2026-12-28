@@ -45,6 +45,11 @@ const MAX_BOXES: usize = 3000;
 /// The most work, in units of one evaluated node (a series counts `SERIES_WORK` more).
 const MAX_WORK: usize = 24_000;
 
+/// The most work after the first edge of a domain is passed (`edge.rs`). The search used to
+/// end at that box, so what's hard elsewhere in the range would now cost the whole
+/// `MAX_WORK` on every keystroke; the functions an edge was all that stopped need far less.
+const AFTER_EDGE_WORK: usize = 8_000;
+
 /// What a series (sin, exp, ln, …) costs beside a plain node.
 const SERIES_WORK: usize = 12;
 
@@ -129,6 +134,8 @@ struct Search {
     /// What one evaluation of num and of its derivative cost.
     cost: usize,
     spent: usize,
+    /// The most `spent` may come to.
+    limit: usize,
     /// The edges of the domain not looked at yet (`edge.rs`).
     edges: Vec<Rational>,
 }
@@ -150,7 +157,7 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
     let mut boxes = 0;
     while let Some(cell) = cells.pop() {
         boxes += 1;
-        if boxes > MAX_BOXES || search.spent > MAX_WORK {
+        if boxes > MAX_BOXES || search.spent > search.limit {
             return Err(Cause::TooManyBoxes.into());
         }
         match search.certify(&cell)? {
@@ -174,6 +181,7 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
             }
             Certified::Unknown(stuck) => {
                 if let Some((at, beside)) = search.carve(&cell) {
+                    search.limit = search.limit.min(search.spent.saturating_add(AFTER_EDGE_WORK));
                     if beside.root {
                         let root = Interval::point(at.clone());
                         if inner.contains(&at) {
@@ -290,7 +298,7 @@ impl Search {
             Function::Poly { .. } => Vec::new(),
             Function::Parts { num, .. } => edge::edges(num, var),
         };
-        Ok(Search { f, var: var.to_string(), cost, spent: 0, edges })
+        Ok(Search { f, var: var.to_string(), cost, spent: 0, limit: MAX_WORK, edges })
     }
 
     /// The neighbourhood of an edge in `cell`, when one is decided.
@@ -475,7 +483,7 @@ impl Search {
         let p = precision(&cell.lo, &cell.hi);
         let mut chosen = None;
         for cut in CUTS {
-            if self.spent > MAX_WORK {
+            if self.spent > self.limit {
                 return Err(Cause::TooManyBoxes.into());
             }
             let Some(at) = cut_point(&cell.lo, &cell.hi, cut) else { return Ok(None) };

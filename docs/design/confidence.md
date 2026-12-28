@@ -422,6 +422,29 @@ of floor, ceil or sign, or a zero of cbrt's argument, is never taken to hold a p
 Intervals are only as good as their soundness, which `inside.rs`'s test checks function by
 function against `f64` at points by each edge.
 
+## A root on the edge, as built (2026-12-27)
+
+`sqrt(x) = x*cos(x)`, `asin(x) = pi*x/2`, `x*ln(x) = -1/5` and `x^2*ln(x) = -1/10` now say
+"all the roots". `cas/certify/edge.rs`, asked only about a box the search can't decide
+that holds an edge, so nothing decided before is read differently.
+
+**An edge** x₀ is a rational root of a polynomial that must not be negative: u under √u,
+ln u or u^q, 1 ∓ u under asin and acos. f must have a value on one side only (its g falls
+below 0 on the other, so there is no root there). On the side with values, (x₀, x₀ + δ] is
+decided by one of two things, for δ = 2^-1 down to 2^-20:
+
+- **f(x₀) = 0 exactly**, f continuous on [x₀, x₀ + δ] and differentiable inside (checked
+  part by part), f′ never 0 there (`zeros_inside`): by Rolle x₀ is the only root. asin and
+  acos at ±1 are written out for this, Canon keeping them as calls.
+- **x₀ = 0 with ln x**: a term x^a·ln^m x with a > 0 keeps between 0 and its value at δ
+  (δ below e^(−m/a)), so bounds on each term can keep f off 0. No limit is taken.
+
+The rest of the box, outside the neighbourhood, goes back to the search.
+
+**Left** (all "can't tell"): flat at the edge (`x^(3/2) = x*sin(x)`: f′ → 0), `ln(x) + 1/x`
+(−∞ + ∞), an edge that isn't rational (`sqrt(x^2 - 2)`), a limit at a point other than 0,
+isolated values, a jump that changes the sign.
+
 ## V2 as built (2026-12-25), two equations in two unknowns
 
 The numeric searches for critical points of a surface and for equilibria in the plane now
