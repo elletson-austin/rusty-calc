@@ -430,7 +430,7 @@ fn same_for_every(root: &Expr, n: &str) -> bool {
 
 /// Whether `e` takes tan, sec, cot or csc exactly at a pole: then it is no number, which no
 /// interval can say at any precision.
-fn at_a_pole(e: &Expr) -> bool {
+pub(super) fn at_a_pole(e: &Expr) -> bool {
     let zero = |f: Func, u: &Expr| matches!(&simplify(&Expr::call(f, u.clone())).to_expr(), Expr::Num(n) if n.is_int(0));
     let pole = match e {
         Expr::Call(Func::Tan | Func::Sec, u) => zero(Func::Cos, u),
