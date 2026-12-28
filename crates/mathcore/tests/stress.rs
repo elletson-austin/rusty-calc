@@ -3436,3 +3436,31 @@ fn roots_of_positive_powers_and_textbook_inverses_are_bounded() {
         });
     }
 }
+
+/// What round 34's rules are given at their largest: constant parts read for a value,
+/// the textbook values to inf, two swings far out and periodic families in a split.
+#[test]
+fn integrals_of_round_34_stay_bounded() {
+    let deep = format!("{}2{}", "ln(1 + ".repeat(16), ")".repeat(16));
+    let constants = (2..60).map(|k| format!("ln(sin({k}))^2")).collect::<Vec<_>>().join(" + ");
+    let waves = (1..9).map(|k| format!("sin({k}t)^2/t^2")).collect::<Vec<_>>().join(" + ");
+    let swings = (1..30).map(|k| format!("t^{k}*sin(t)")).collect::<Vec<_>>().join(" + ");
+    let atans = (1..12).map(|k| format!("abs(cos(atan(t - {k})))")).collect::<Vec<_>>().join(" + ");
+    let cases = [
+        format!("integrate(t + {deep}, t, 1, 3)"),
+        format!("integrate(t + {constants}, t)"),
+        format!("integrate({waves}, t, -inf, inf)"),
+        format!("integrate(e^t*({swings}), t, 0, inf)"),
+        format!("integrate({atans}, t, -inf, inf)"),
+        "integrate(t^1000000*e^(-t), t, 0, inf)".to_string(),
+        "integrate(t^(1/1000000)*e^(-t), t, 0, inf)".to_string(),
+        "integrate(cos(10^400*t)/(t^2 + 10^400), t, 0, inf)".to_string(),
+        "integrate(sin(10^400*t^2 + t), t, -inf, inf)".to_string(),
+        "integrate(abs(x - (tan(atan(5)) - 5))^(1/2)*ln(x^3 - (tan(atan(7)) - 7)), x, -1, 1)".to_string(),
+    ];
+    for text in cases {
+        on_small_stack(120, move || {
+            let _ = parse(&text);
+        });
+    }
+}

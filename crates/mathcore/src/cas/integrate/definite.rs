@@ -1,7 +1,7 @@
 //! The exact definite integral (C3, decision 5; docs/design/cas/c3-integration.md): F(b) −
 //! F(a) where f and F are sure to be continuous from a to b.
 
-use super::classics::classic;
+use super::classics::{classic, euler};
 use super::ends::{self, Limit};
 use super::gaussian::gaussian;
 use super::pieces;
@@ -30,7 +30,8 @@ use crate::lang::verdict::{Proof, Verdict};
 /// atan(p/q) jumps where q = 0), and a root sum in F must be one that can't jump
 /// (`root_sums_continuous`). And the answer must be defined everywhere (∫₀¹ sin(x·t) dt =
 /// (1 − cos x)/x is right only for x ≠ 0, where the integral is 0 at x = 0). The classic
-/// integrals to ±inf with no elementary F are told first (`classics`). None, proven,
+/// integrals to ±inf with no elementary F are told first (`classics`), and Euler's where
+/// none is found. None, proven,
 /// when F is infinite at an end: the integral diverges, whatever the other end does.
 /// Can't tell otherwise, and why (O9a, O9f A): the caller keeps the user's integral,
 /// computed numerically. An atan or asin at a textbook angle is written out (atan(1) = π/4).
@@ -50,6 +51,10 @@ pub fn definite(f: &Expr, t: &str, lo: &Expr, hi: &Expr) -> Verdict<Expr> {
     let whole = on_interval(f, &mut found, t, lo, hi);
     if !matches!(whole, Verdict::CantTell(_)) {
         return whole;
+    }
+    // no F, but a textbook value
+    if let Some(value) = euler(f, t, lo, hi) {
+        return Verdict::exact(value);
     }
     // across a singularity or a jump: piece by piece (`pieces`); else why the whole isn't
     match pieces::split(f, own, t, lo, hi) {

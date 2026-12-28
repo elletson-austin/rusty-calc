@@ -6980,3 +6980,97 @@ proptest! {
         prop_assert!(back.guards.is_empty(), "{}", back);
     }
 }
+
+// Round 34's textbook values to inf (cas/integrate/classics.rs), each against a quadrature.
+
+/// Simpson's rule over [from, to] in `n` (even) steps.
+fn simpson_of(f: impl Fn(f64) -> f64, from: f64, to: f64, n: u32) -> f64 {
+    let h = (to - from) / f64::from(n);
+    let inner: f64 = (1..n).map(|k| if k % 2 == 1 { 4.0 } else { 2.0 } * f(from + f64::from(k) * h)).sum();
+    (f(from) + inner + f(to)) * h / 3.0
+}
+
+/// `integrate(f, t, lo, inf)`'s value, `lo` 0 or −inf; `None` where it stays the integral.
+fn exact_to_inf(f: &str, whole: bool) -> Option<f64> {
+    let inf = Expr::Const(mathcore::Constant::Inf);
+    let lo = if whole { Expr::negate(inf.clone()) } else { Expr::int(0) };
+    let value = mathcore::definite(&parse(f).unwrap(), "t", &lo, &inf).into_found()?;
+    Some(compile(&value, &[]).unwrap().eval(&[]))
+}
+
+proptest! {
+    /// The values with a waving integrand: a quadrature to X and the tail by parts.
+    #[test]
+    fn waving_integrals_to_infinity_match_a_quadrature(
+        a in prop::sample::select(vec![-3i32, -2, -1, 1, 2, 3]),
+        b in 1i32..4,
+        half in any::<bool>(),
+    ) {
+        let (a, b) = (f64::from(a) / if half { 2.0 } else { 1.0 }, f64::from(b));
+        let x = 200.0_f64;
+        let near = |f: &dyn Fn(f64) -> f64| simpson_of(f, 1e-9, x, 40_000);
+        let (s, c) = (a * x).sin_cos();
+        let g = 1.0 / (x * x + b * b);
+        let cases = [
+            (format!("sin({a}*t)/t"),
+             near(&|t| (a * t).sin() / t) + c / (a * x) + s / (a * a * x * x) - 2.0 * c / (a * a * a * x * x * x)),
+            (format!("sin({a}*t)^2/t^2"),
+             near(&|t| ((a * t).sin() / t).powi(2)) + 0.5 / x + (2.0 * a * x).sin() / (4.0 * a * x * x)
+                 - (2.0 * a * x).cos() / (4.0 * a * a * x * x * x)),
+            (format!("cos({a}*t)/(t^2 + {b}^2)"),
+             near(&|t| (a * t).cos() / (t * t + b * b)) - s * g / a + c * 2.0 * x * g * g / (a * a)),
+            (format!("t*sin({a}*t)/(t^2 + {b}^2)"),
+             near(&|t| t * (a * t).sin() / (t * t + b * b)) + c * x * g / a
+                 - s * (b * b - x * x) * g * g / (a * a)),
+        ];
+        for (f, numeric) in cases {
+            let exact = exact_to_inf(&f, false);
+            prop_assert!(exact.is_some_and(|v| (v - numeric).abs() < 1e-4), "{}: {:?} against {}", f, exact, numeric);
+        }
+    }
+
+    /// The Gaussian with a cosine and Euler's integral (u⁶ = t takes the root at 0 away).
+    #[test]
+    fn decaying_integrals_to_infinity_match_a_quadrature(
+        p in 1i32..9,
+        b in -6i32..7,
+        sixths in 1i32..13,
+    ) {
+        let (p, b) = (f64::from(p) / 4.0, f64::from(b) / 2.0);
+        let gauss = format!("e^(-{p}*t^2)*cos({b}*t)");
+        let numeric = simpson_of(|t| (-p * t * t).exp() * (b * t).cos(), 0.0, 20.0, 4_000);
+        let exact = exact_to_inf(&gauss, false);
+        prop_assert!(exact.is_some_and(|v| (v - numeric).abs() < 1e-7), "{}: {:?} against {}", gauss, exact, numeric);
+
+        let euler = format!("t^({sixths}/6 - 1)*e^(-{p}*t)");
+        let numeric =
+            simpson_of(|u| 6.0 * u.powi(sixths - 1) * (-p * u.powi(6)).exp(), 0.0, 3.0, 6_000);
+        let exact = exact_to_inf(&euler, false);
+        prop_assert!(exact.is_some_and(|v| (v - numeric).abs() < 1e-7 * numeric.max(1.0)), "{}: {:?} against {}", euler, exact, numeric);
+    }
+
+    /// Fresnel with a linear term, over the line: about the stationary point, and both tails.
+    #[test]
+    fn fresnel_over_the_line_matches_a_quadrature(
+        a in prop::sample::select(vec![-3i32, -2, -1, 1, 2, 3]),
+        b in -3i32..4,
+        c in -3i32..4,
+    ) {
+        let (a, b, c) = (f64::from(a), f64::from(b), f64::from(c));
+        let (centre, x) = (-b / (2.0 * a), 30.0_f64);
+        let d = c - b * b / (4.0 * a);
+        // ∫ from X on of e^(iaτ²) is e^(iaX²)·(i/(2aX) + 1/(4a²X³))
+        let (s, co) = (a * x * x + d).sin_cos();
+        let (real, imaginary) = (1.0 / (4.0 * a * a * x * x * x), 1.0 / (2.0 * a * x));
+        for (name, tail) in [("cos", co * real - s * imaginary), ("sin", s * real + co * imaginary)] {
+            let f = format!("{name}({a}*t^2 + {b}*t + {c})");
+            let wave = |t: f64| {
+                let u = a * t * t + b * t + c;
+                if name == "cos" { u.cos() } else { u.sin() }
+            };
+            let numeric = simpson_of(wave, centre - x, centre + x, 200_000) + 2.0 * tail;
+            let exact = exact_to_inf(&f, true);
+            prop_assert!(exact.is_some_and(|v| (v - numeric).abs() < 1e-4), "{}: {:?} against {}", f, exact, numeric);
+        }
+    }
+}

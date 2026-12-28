@@ -259,12 +259,95 @@ fn by_terms(f: &Expr, t: &str, toward: i64) -> Limit {
     if let Some(value) = found.finite() {
         return Limit::Value(value);
     }
+    if one_wave(f, t, toward) == Some(true) {
+        return Limit::Infinite;
+    }
     let against = found.scale().compare(&Scale::one());
     let no_limit = match &found {
         Far::Like(_, c) => against == Some(Ordering::Greater) && decided_nonzero(c),
         Far::Within(_, swings) => *swings && matches!(against, Some(Ordering::Greater | Ordering::Equal)),
     };
     if no_limit { Limit::Infinite } else { Limit::Unknown }
+}
+
+/// Whether F = S·(C + A·sin u + B·cos u + o(1)) with S not shrinking, one u that grows
+/// without end and A or B not 0: then F has no limit, since it keeps taking C + A and C − A
+/// (or C + B and C − B) times S. (`lead` can't say this of a sum of two swings, which might
+/// cancel: e^t·(sin 2t − 2·cos 2t) doesn't.) `None`: F isn't of this shape.
+fn one_wave(f: &Expr, t: &str, toward: i64) -> Option<bool> {
+    let terms = Canon::of(&tidy(expand(f).ok()?))?.term_views();
+    if terms.len() > MAX_TERMS {
+        return None;
+    }
+    let mut argument: Option<Expr> = None;
+    // each term: its wave if it has one, and what's beside it
+    let mut read = Vec::new();
+    for (c, factors) in terms {
+        let (mut wave, mut beside) = (None, Expr::Num(c));
+        for (factor, k) in factors {
+            let base = factor.to_expr()?;
+            match &base {
+                Expr::Call(func @ (Func::Sin | Func::Cos), u) if k == 1 && free_vars(u).contains(t) => {
+                    let same = argument.get_or_insert_with(|| (**u).clone()) == &**u;
+                    if !same || wave.replace(*func == Func::Sin).is_some() {
+                        return None;
+                    }
+                }
+                Expr::Num(_)
+                | Expr::Const(_)
+                | Expr::Var(_)
+                | Expr::Neg(_)
+                | Expr::Bin(..)
+                | Expr::Call(..)
+                | Expr::Call2(..)
+                | Expr::Diff(..)
+                | Expr::Integrate { .. }
+                | Expr::RootSum { .. }
+                | Expr::Sum { .. }
+                | Expr::Piecewise { .. }
+                | Expr::Guarded(..) => {
+                    beside = Expr::bin(BinOp::Mul, beside, super::super::power_of(base, k))
+                }
+            }
+        }
+        read.push((wave, lead(&beside, t, toward, 0)?));
+    }
+    let grows = |found: &Far| matches!(found, Far::Like(s, c) if s.compare(&Scale::one()) == Some(Ordering::Greater) && decided_nonzero(c));
+    if !grows(&lead(&argument?, t, toward, 0)?) {
+        return None;
+    }
+    // the greatest scale beside a wave
+    let mut top: Option<Scale> = None;
+    for (wave, found) in &read {
+        if wave.is_some() {
+            let greater = match &top {
+                Some(top) => found.scale().compare(top)? == Ordering::Greater,
+                None => true,
+            };
+            if greater {
+                top = Some(found.scale().clone());
+            }
+        }
+    }
+    let top = top?;
+    if top.compare(&Scale::one())? == Ordering::Less {
+        return None;
+    }
+    let (mut sine, mut cosine) = (Expr::int(0), Expr::int(0));
+    for (wave, found) in read {
+        match (found.scale().compare(&top)?, found) {
+            (Ordering::Less, _) => {}
+            // a greater term with no wave decides what F does by itself
+            (Ordering::Greater, _) | (Ordering::Equal, Far::Within(..)) => return None,
+            (Ordering::Equal, Far::Like(_, c)) => match wave {
+                Some(true) => sine = Expr::bin(BinOp::Add, sine, c),
+                Some(false) => cosine = Expr::bin(BinOp::Add, cosine, c),
+                // C, which moves both values alike
+                None => {}
+            },
+        }
+    }
+    Some(decided_nonzero(&tidy(sine)) || decided_nonzero(&tidy(cosine)))
 }
 
 /// F = Σ Aᵢ ln uᵢ + R with constant Aᵢ, each uᵢ like aᵢ·e^(qᵢ)·x^pᵢ, and Σ pᵢAᵢ = 0: then F

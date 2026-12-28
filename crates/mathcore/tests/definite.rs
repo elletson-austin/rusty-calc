@@ -251,7 +251,6 @@ fn what_is_not_known_to_infinity_stays_the_integral() {
         "integrate(sin(t)/t, t, 1, inf)",
         "integrate(ln(t)*e^(-t), t, 0, inf)",
         "integrate(floor(t), t, 0, inf)",
-        "integrate(sin(t) + cos(t), t, 0, inf)",
         "integrate(e^(-a*t), t, 0, inf)",
         "integrate(e^(-t^3), t, -inf, inf)",
         "integrate(1/t^2, t, inf, inf)",
@@ -398,4 +397,54 @@ fn split_points_are_looked_for_only_where_they_can_be() {
     let found = parse("integrate(abs(t - tan(atan(5))), t, 4, 7)").unwrap();
     let value = compile(&found, &[]).unwrap().eval(&[]);
     assert_close(value, 2.5, 1e-9, 1e-9);
+}
+
+#[test]
+fn textbook_values_to_infinity() {
+    let said = |text: &str| parse(text).unwrap().to_string();
+    for (text, value) in [
+        ("integrate(sin(2t)^2/t^2, t, 0, inf)", "pi"),
+        ("integrate(sin(-pi*t)^2/(3t^2), t, -inf, inf)", "pi^2/3"),
+        ("integrate(cos(2t)/(t^2 + 4), t, 0, inf)", "pi/(4*e^4)"),
+        ("integrate(cos(t)/(2t^2 + 8), t, -inf, inf)", "pi/(4*e^2)"),
+        ("integrate(cos(t)/(t^2 + pi^2), t, -inf, inf)", "e^(-pi)"),
+        ("integrate(t*sin(-3t)/(t^2 + 1), t, 0, inf)", "-pi/(2*e^3)"),
+        ("integrate(sin(t)/(t^2 + 1), t, -inf, inf)", "0"),
+        ("integrate(t*cos(t)/(t^2 + 1), t, inf, -inf)", "0"),
+        ("integrate(e^(-t^2)*cos(2t), t, 0, inf)", "sqrt(pi)/(2*e)"),
+        ("integrate(e^(-3t^2)*sin(t), t, -inf, inf)", "0"),
+        ("integrate(sqrt(t)*e^(-t), t, 0, inf)", "gamma(1.5)"),
+        ("integrate(e^(-2t)/sqrt(t), t, 0, inf)", "sqrt(2)*gamma(0.5)/2"),
+        ("integrate(t^(-1/3)*e^(-pi*t), t, 0, inf)", "gamma(2/3)*pi^(-2/3)"),
+        ("integrate(t^2*e^(-t), t, 0, inf)", "2"),
+        ("integrate(sin(t^2 + t + 1), t, -inf, inf)", "sin(pi/4 + 0.75)*sqrt(pi)"),
+        ("integrate(sin(t)^2/t^2 + cos(t)/(t^2 + 1), t, 0, inf)", "pi/2 + pi/(2*e)"),
+        ("integrate(e^(-t)*sin(t)*cos(t), t, 0, inf)", "0.2"),
+        ("integrate(e^(-2t)*sin(t)^3*cos(t)^2, t, 0, inf)", "54/1885"),
+    ] {
+        assert_eq!(said(text), value, "{text}");
+    }
+    // a letter's sign, an odd one on half the line, a divisor that can be 0, a cancelled part
+    for text in [
+        "integrate(cos(a*t)/(t^2 + 1), t, 0, inf)",
+        "integrate(cos(t)/(t^2 + a^2), t, 0, inf)",
+        "integrate(sin(t)/(t^2 + 1), t, 0, inf)",
+        "integrate(t*cos(t)/(t^2 + 1), t, 0, inf)",
+        "integrate(cos(t)/(t^2 - 1), t, 0, inf)",
+        "integrate(sin(t^2 + t), t, 0, inf)",
+        "integrate(sqrt(t)*e^(-t), t, -inf, inf)",
+        "integrate(cos(t)/(t^2 + 1) + ln(t) - ln(t), t, -inf, inf)",
+    ] {
+        assert!(matches!(parse(text).unwrap(), Expr::Integrate { .. }), "{text} = {}", said(text));
+    }
+}
+
+#[test]
+fn a_wave_that_grows_has_no_limit() {
+    for f in ["e^t*sin(t)*cos(t)", "e^t*(sin(t) + cos(t))", "sin(t) + cos(t)", "t*sin(2t)"] {
+        let found = definite(&p(f), "t", &p("0"), &bound("inf"));
+        assert!(matches!(found, Verdict::None(Proof::Diverges)), "{f}: {found:?}");
+    }
+    // two frequencies aren't read
+    assert!(matches!(definite(&p("sin(t) + cos(2t)"), "t", &p("0"), &bound("inf")), Verdict::CantTell(_)));
 }
