@@ -273,6 +273,37 @@ the whole line (`solve_rows::is_solve_call`, the same test `Command::Solve` uses
   (`editor_solve_rows`), which was looked at: exact roots with √2, the family with
   fractions and `n ∈ ℤ`, `t` as the unknown, a system, the numeric line, the ⚠ row.
 
+## Dots under a solve row (round 35, P2)
+
+A solve row still draws nothing (the user's words). An indented `dots` line under it draws a
+dot at (r, the right side's value at r), the left side's where the right has none, for each
+real root r of one equation in x; only in the xy view. The row's "+" offers it, and nothing
+else does. It is a plot kind (`PlotKind::Roots`, `document/src/plot/roots.rs`) like
+`critical points`: plain dots in the line's color, a legend row with the solve call and no
+value, saved as its word.
+
+- **What is drawn.** Listed roots; a family's members in the range
+  (`mathcore::members_in`, families linear in n); a numeric answer's roots, searched again
+  over the range. A family that `members_in` can't list makes the call be solved again with
+  the range written in it (`solve_preimage.rs` lists those), and that answer gives all of
+  the row's dots. A call with its own range keeps the part of it in view.
+- **The range** is the sampling window the mesh is built for (1.5 times the view), so it is
+  solved once per window, not per frame, and "the first 100 from the left" counts from the
+  window's left. In release each of `sin(x^2) = 0`, `sin(1/x) = 0`, `sin(ln(x)) = 0`,
+  `cos(sqrt(x)) = 0`, `sin(x^3) = 0`, `sin(e^x) = 0`, `sin(2^x) = 1` and `tan(1/x) = 1`
+  takes under 3 ms at the default view.
+- **Notes**, joined by "; ": "roots with letters in them aren't drawn" (a letter in a
+  root's value or conditions, so `solve((x - 1)*(a^2 + 1) = 0, x)` draws none: solve keeps
+  the condition on a), "intervals of solutions aren't drawn", "some roots aren't drawn:
+  this family can't be listed over the view", "only the first 100 roots are drawn", and
+  "no roots to draw here" when there is nothing else to say. A numeric search lists at most
+  50 roots and says nothing about more.
+- **Errors.** A system: "dots draws one equation's roots; line N is a system". Another
+  unknown: "dots draws roots in x; line N solves for t". Under any other row: "dots draws
+  the roots of a solve row".
+- **Checked by** `mathcore/tests/members.rs`, `document/tests/dots.rs`, `render/tests/dots.rs`
+  and the screenshot `dots_at_a_solve_rows_roots`.
+
 ## Greek names read as one name (2026-12-05, found by the user)
 
 Decision 3 said Greek names "stay ordinary names", but an ordinary name was only one name

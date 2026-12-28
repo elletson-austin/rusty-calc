@@ -47,7 +47,8 @@ impl Plot {
                 | Source::Vector(_)
                 | Source::Shaped(_)
                 | Source::Matrix(_)
-                | Source::Space(_),
+                | Source::Space(_)
+                | Source::Roots(_),
                 _,
             ) => None,
         }
@@ -71,7 +72,8 @@ impl Plot {
                 | Source::Vector(_)
                 | Source::Shaped(_)
                 | Source::Matrix(_)
-                | Source::Space(_) => false,
+                | Source::Space(_)
+                | Source::Roots(_) => false,
             }
     }
 

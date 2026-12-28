@@ -18,10 +18,13 @@ mod coloring;
 mod exact;
 mod kind;
 mod orbit;
+mod roots;
 mod systems;
 
 pub(crate) use exact::told;
 pub use kind::PlotKind;
+pub use roots::Dots;
+pub(crate) use roots::{NoDots, one_equation};
 
 use crate::particle_options::Particles;
 use crate::shaped_plot::ShapedDraw;
@@ -79,6 +82,8 @@ enum Source {
     Space(Box<SpacePlot>),
     /// Boxed: a system in the plane and its compiled rates, for its equilibria.
     Equilibria(Box<Equilibria>),
+    /// Boxed: the equation and answer of the solve row a `dots` line draws the roots of.
+    Roots(Box<roots::Roots>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +101,7 @@ pub struct Plot {
 impl Plot {
     /// Every name `Plot::name` gives, as `remove` and `hide` take them: each kind's
     /// (`PlotKind::NAMES`), then each operation's that draws as a kind (R3d).
-    pub const NAMES: [&str; 21] = [
+    pub const NAMES: [&str; 22] = [
         "curve",
         "surface",
         "contour",
@@ -115,6 +120,7 @@ impl Plot {
         "equilibria",
         "eigenvectors",
         "separatrices",
+        "dots",
         "hessdet",
         "gradient",
         "tangent",
@@ -217,7 +223,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -240,7 +247,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -309,7 +317,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Particles(_)
-            | Source::Equilibria(_) => None,
+            | Source::Equilibria(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -340,7 +349,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -397,7 +407,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -421,7 +432,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -464,7 +476,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -485,6 +498,7 @@ impl Plot {
                     "a parametric surface has its u and v ranges (for u from a to b, v from c to d)"
                 }
                 PlotKind::Point | PlotKind::Arrow => "a point is one point",
+                PlotKind::Roots => "dots are a solve row's roots",
                 PlotKind::Equilibria | PlotKind::Eigenvectors | PlotKind::Separatrices => {
                     "equilibria are found in the view, or over the whole plane"
                 }
@@ -521,7 +535,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -559,7 +574,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -582,7 +598,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -604,7 +621,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
             Source::Parametric(curve) => Some(curve),
         }
     }
@@ -631,6 +649,7 @@ impl Plot {
             Source::Particles(particles) => &particles.flow.system().text,
             Source::Equilibria(equilibria) => equilibria.text(),
             Source::Space(space) => &space.text,
+            Source::Roots(roots) => roots.call(),
         }
     }
 
@@ -655,9 +674,11 @@ impl Plot {
             PlotKind::Curve | PlotKind::Surface { .. } if self.tangent_plane().is_some() => {
                 format!("tangent {}", self.text())
             }
-            PlotKind::Curve | PlotKind::Surface { .. } | PlotKind::Parametric | PlotKind::Point => {
-                self.text().to_string()
-            }
+            PlotKind::Curve
+            | PlotKind::Surface { .. }
+            | PlotKind::Parametric
+            | PlotKind::Point
+            | PlotKind::Roots => self.text().to_string(),
             PlotKind::Contour { .. } => format!("{} {}", self.name(), self.text()),
             PlotKind::Critical => format!("critical {}", self.text()),
             PlotKind::Equilibria => format!("{} equilibria", self.text()),

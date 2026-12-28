@@ -34,6 +34,7 @@ mod matrices;
 mod modulus;
 pub(crate) mod orbit;
 mod regions;
+mod roots;
 mod space;
 mod surfaces;
 
@@ -53,6 +54,7 @@ use modulus::modulus_mesh;
 pub(crate) use modulus::sampled_rect;
 use orbit::orbit_mesh;
 use regions::restricted;
+use roots::roots_mesh;
 use space::space_mesh;
 use surfaces::surface_mesh;
 
@@ -240,6 +242,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Equilibria => equilibria_mesh(plot, region),
         PlotKind::Eigenvectors => eigenvectors_mesh(plot, region),
         PlotKind::Separatrices => separatrices_mesh(plot, region),
+        PlotKind::Roots => roots_mesh(plot, region),
     }?;
     // a tangent's dot, the handle of the point on its line (R3d3)
     mesh.labels.extend(tangent_dot(plot, region));

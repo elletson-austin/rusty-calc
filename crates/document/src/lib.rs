@@ -54,8 +54,8 @@ pub use guards::TANGENT_GUARD;
 pub use matrix_plot::{MatrixDraw, MatrixView};
 pub use particle_options::{MAX_TRAIL, MAX_TRAIL_POSITIONS, PARTICLES_USAGE, ParticleOptions, Particles};
 pub use plot::{
-    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot, PlotKind,
-    SURFACE_SAMPLES, color_from_hex, color_to_hex, rgb,
+    CONTOUR_SAMPLES, CURVE_SAMPLES, Color, Dots, FIELD_SAMPLES, GRADIENT_SAMPLES, MAX_PLOT_COST, Plot,
+    PlotKind, SURFACE_SAMPLES, color_from_hex, color_to_hex, rgb,
 };
 pub use points_list::{Cell, PointList};
 pub use presets::{LORENZ_SYSTEM, LorenzSettings, MANDELBROT_MAP, Preset};

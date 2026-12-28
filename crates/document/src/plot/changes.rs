@@ -49,7 +49,8 @@ impl Plot {
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
                 | PlotKind::Eigenvectors
-                | PlotKind::Separatrices => {
+                | PlotKind::Separatrices
+                | PlotKind::Roots => {
                     return Err(MathError::new(format!(
                         "'{}' is a parametric surface; it can't be drawn as a {}",
                         surface.text,
@@ -89,7 +90,8 @@ impl Plot {
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
                 | PlotKind::Eigenvectors
-                | PlotKind::Separatrices => {
+                | PlotKind::Separatrices
+                | PlotKind::Roots => {
                     return Err(MathError::new(format!(
                         "'{}' is a hessdet; it can't be drawn as a {}",
                         hessdet.text,
@@ -158,7 +160,8 @@ impl Plot {
                 | PlotKind::Eigen
                 | PlotKind::Equilibria
                 | PlotKind::Eigenvectors
-                | PlotKind::Separatrices => {
+                | PlotKind::Separatrices
+                | PlotKind::Roots => {
                     return Err(MathError::new(format!(
                         "{} is a vector field; it can only be drawn as arrows",
                         arrows.field.name()
@@ -182,7 +185,14 @@ impl Plot {
                     kind.name()
                 )));
             }
-            Source::Space(_) if kind == self.kind => self.clone(),
+            Source::Space(_) | Source::Roots(_) if kind == self.kind => self.clone(),
+            Source::Roots(roots) => {
+                return Err(MathError::new(format!(
+                    "'{}' lists points; it can't be drawn as a {}",
+                    roots.call(),
+                    kind.name()
+                )));
+            }
             Source::Space(space) => {
                 return Err(MathError::new(format!(
                     "'{}' lists points; it can't be drawn as a {}",
@@ -213,7 +223,7 @@ impl Plot {
     /// typing the text plots); a contour stays a contour, so it fails if the equation
     /// stops having 2 inputs, and a tangent plane stays one (`<surface> at (a, b)`).
     pub fn with_text(&self, text: &str, defs: &Definitions) -> Result<Plot> {
-        if self.space_of().is_some() {
+        if self.space_of().is_some() || self.kind == PlotKind::Roots {
             return Err(MathError::new("edit the line itself to change its search"));
         }
         if let Some(draw) = self.shaped_of() {
@@ -294,6 +304,7 @@ impl Plot {
                 let options = self.particles_of().expect("a Plot with PlotKind::Particles has them").options;
                 Plot::particles(&system_of(text, defs)?, options, self.color)?
             }
+            PlotKind::Roots => unreachable!("refused above"),
             // a new system's equilibria
             PlotKind::Equilibria | PlotKind::Eigenvectors | PlotKind::Separatrices => {
                 Plot::equilibria(&system_of(text, defs)?, self.color)?.with_kind(self.kind)?

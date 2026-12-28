@@ -46,7 +46,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -100,7 +101,8 @@ impl Plot {
             | Source::Vector(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -123,7 +125,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -191,7 +194,8 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 
@@ -228,7 +232,8 @@ impl Plot {
             | Source::Shaped(_)
             | Source::Matrix(_)
             | Source::Equilibria(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 }

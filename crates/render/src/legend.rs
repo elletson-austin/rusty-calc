@@ -258,6 +258,7 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Eigen
         | PlotKind::Equilibria
         | PlotKind::Eigenvectors
-        | PlotKind::Separatrices => false,
+        | PlotKind::Separatrices
+        | PlotKind::Roots => false,
     }
 }

@@ -44,10 +44,12 @@ pub enum Subplot {
     Eigenvectors,
     /// Each saddle's separatrices: a line indented twice, under the row's `equilibria` line.
     Separatrices,
+    /// A dot at each root of a solve row (docs/design/display.md).
+    Dots,
 }
 
 impl Subplot {
-    pub const ALL: [Subplot; 18] = [
+    pub const ALL: [Subplot; 19] = [
         Subplot::Plot,
         Subplot::Contour,
         Subplot::Gradient,
@@ -66,6 +68,7 @@ impl Subplot {
         Subplot::Equilibria,
         Subplot::Eigenvectors,
         Subplot::Separatrices,
+        Subplot::Dots,
     ];
 
     /// The menu's word for it, which is also how its line starts.
@@ -90,6 +93,7 @@ impl Subplot {
             Subplot::Equilibria => "equilibria",
             Subplot::Eigenvectors => "eigenvectors",
             Subplot::Separatrices => "separatrices",
+            Subplot::Dots => "dots",
         }
     }
 
@@ -155,6 +159,7 @@ impl Subplot {
             Subplot::Equilibria => &["equilibria"],
             Subplot::Eigenvectors => &["eigenvectors"],
             Subplot::Separatrices => &["separatrices"],
+            Subplot::Dots => &["dots"],
             Subplot::Tangent => &["tangent at (0, 0)", "tangent at 0", "tangent at (1, 1)", "tangent at 1"],
         }
     }
@@ -183,6 +188,16 @@ pub(crate) fn morph_line(doc: &Document, index: usize, color: Color) -> Option<(
     let (both, _) = with_line.insert_line(index + 1, constant);
     let reading = both.reading_of(id)?;
     (matches!(reading.item, Item::Plot(_)) && reading.warning.is_none()).then_some((both, id))
+}
+
+/// Whether a line of `block` already draws the row `way`, for the two ways that a row is
+/// drawn once: `plot` and `dots`.
+pub(crate) fn drawn_below(doc: &Document, block: &[ObjectId], way: Subplot) -> bool {
+    use crate::reading::{Shape, Style, shape_of};
+    block.iter().filter_map(|&id| doc.line(id)).map(shape_of).any(|shape| {
+        way == Subplot::Plot && matches!(shape, Shape::Indented { style: Style::Plot { .. }, own: None })
+            || way == Subplot::Dots && matches!(shape, Shape::Indented { style: Style::Dots, own: None })
+    })
 }
 
 /// Whether the "+" menu leaves `way` out for the row `line` because another way it offers
@@ -251,7 +266,8 @@ impl Subplot {
             | Subplot::Arrow
             | Subplot::Morph
             | Subplot::Eigen
-            | Subplot::Equilibria => false,
+            | Subplot::Equilibria
+            | Subplot::Dots => false,
         }
     }
 }

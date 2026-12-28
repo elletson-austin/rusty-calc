@@ -74,12 +74,15 @@ pub enum PlotKind {
     /// `separatrices` under an `equilibria` line: the curves into and out of each saddle,
     /// unstable solid orange, stable dashed blue.
     Separatrices,
+    /// `dots` under a `solve(…)` row: a dot at each root (docs/design/display.md). In the xy
+    /// view. Built by `Plot::roots`.
+    Roots,
 }
 
 impl PlotKind {
     /// Every kind's name, as commands and the UI write it (`Plot::NAMES` adds the
     /// operations' names, which since R3d are no kinds').
-    pub const NAMES: [&str; 18] = [
+    pub const NAMES: [&str; 19] = [
         "curve",
         "surface",
         "contour",
@@ -98,6 +101,7 @@ impl PlotKind {
         "equilibria",
         "eigenvectors",
         "separatrices",
+        "dots",
     ];
 
     #[must_use]
@@ -124,6 +128,7 @@ impl PlotKind {
             PlotKind::Equilibria => "equilibria",
             PlotKind::Eigenvectors => "eigenvectors",
             PlotKind::Separatrices => "separatrices",
+            PlotKind::Roots => "dots",
         }
     }
 
@@ -142,7 +147,9 @@ impl PlotKind {
             PlotKind::Arrows { .. } | PlotKind::Slopes => FIELD_SAMPLES * FIELD_SAMPLES,
             // stepped on the GPU, never sampled on the CPU
             // Critical, Extrema: `Plot::new` and `Plot::extrema` check the search
+            // Roots: the call's own limits
             PlotKind::Particles
+            | PlotKind::Roots
             | PlotKind::Critical
             | PlotKind::Extrema
             // `Plot::orbit` checks each run's own steps
@@ -175,7 +182,8 @@ impl PlotKind {
             | PlotKind::Eigen
             | PlotKind::Equilibria
             | PlotKind::Eigenvectors
-            | PlotKind::Separatrices => &[],
+            | PlotKind::Separatrices
+            | PlotKind::Roots => &[],
         }
     }
 }

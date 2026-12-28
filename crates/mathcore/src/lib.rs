@@ -157,7 +157,7 @@ pub use equilibria::{
     ExactEquilibriumOutcome, FoundEquilibria, FoundEquilibrium, MAX_SEPARATRIX_SADDLES, MAX_SEPARATRIX_STEPS,
     Separatrix, Stability, UnstableDimension,
 };
-pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS, family_reaches_any_box};
+pub use exact_points::{INDEX_WINDOW, MAX_WINDOW_POINTS, family_reaches_any_box, members_in};
 pub use maps::coloring::{Coloring, coloring_of};
 pub use maps::diagram::{Diagram, MAX_DIAGRAM_DOTS, MAX_DIAGRAM_WORK};
 pub use maps::map::{Map, is_map, parse_map_with};

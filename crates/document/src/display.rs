@@ -650,7 +650,7 @@ fn has_operation(syntax: &Syntax) -> bool {
 
 /// `text` split at the `=` signs that are relations of the line itself: not inside brackets
 /// or braces, and not part of `<=`, `>=`, `!=`, `==`.
-fn sides(text: &str) -> Vec<&str> {
+pub(crate) fn sides(text: &str) -> Vec<&str> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let (mut depth, mut start) = (0usize, 0usize);
     let mut parts = Vec::new();

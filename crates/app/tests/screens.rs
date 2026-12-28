@@ -2150,3 +2150,36 @@ fn the_3d_legend_reads_the_surface_under_the_cursor() {
         assert!(shot.count_in(BLUE, (0.0, 0.0, 1.0, 1.0)) > shot.visible(30.0));
     }
 }
+
+/// `dots` under solve rows (round 35): a dot at each root, and the row itself draws nothing.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn dots_at_a_solve_rows_roots() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y = x^2/4\n    plot\ny = x/2 + 2\n    plot\nsolve(x^2/4 = x/2 + 2, x)\n    dots\n\
+                    solve(sin(x) = 0, x)\n    dots\nsolve(x^2 = a, x)\n    dots\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -10 10", "range y -4 8"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let shot = shot(&mut harness, "dots", scale);
+        let colors: Vec<Color> = harness
+            .state()
+            .session
+            .doc()
+            .plots()
+            .filter(|(_, p)| p.kind() == document::PlotKind::Roots)
+            .map(|(_, p)| p.color())
+            .collect();
+        for p in [[-2.0, 1.0, 0.0], [4.0, 4.0, 0.0]] {
+            assert!(drawn_at(&shot, &plan, p, colors[0], 4), "a dot at {p:?}");
+        }
+        assert!(drawn_at(&shot, &plan, [std::f64::consts::PI, 0.0, 0.0], colors[1], 4));
+    }
+}

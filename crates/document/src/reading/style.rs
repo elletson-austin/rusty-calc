@@ -73,6 +73,8 @@ pub(crate) enum Style {
     /// Under an `equilibria` line, indented once more: each saddle's separatrices, traced
     /// from it, the unstable ones solid and the stable ones dashed.
     Separatrices,
+    /// A dot at each root of the solve row above.
+    Dots,
 }
 
 impl Style {
@@ -112,6 +114,7 @@ impl Style {
             Style::Equilibria => "equilibria".to_string(),
             Style::Eigenvectors => "eigenvectors".to_string(),
             Style::Separatrices => "separatrices".to_string(),
+            Style::Dots => "dots".to_string(),
         }
     }
 }

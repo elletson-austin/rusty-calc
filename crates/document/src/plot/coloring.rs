@@ -36,7 +36,8 @@ impl Plot {
             | Source::Particles(_)
             | Source::Equilibria(_)
             | Source::Orbit(_)
-            | Source::Space(_) => None,
+            | Source::Space(_)
+            | Source::Roots(_) => None,
         }
     }
 }
