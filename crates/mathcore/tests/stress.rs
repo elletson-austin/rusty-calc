@@ -3489,3 +3489,34 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+// M1 (round 35): matrices of exact fractions eliminate over the fractions, and `inverse`
+// takes 7×7 and 8×8 ones.
+
+/// 8×8, every entry a fraction of numbers of about `digits` digits, no two denominators alike.
+fn big_fractions(digits: u32) -> String {
+    let row = |i: u32| {
+        let entry =
+            |j: u32| format!("(10^{digits} + {})/(10^{digits} + {})", i * 8 + j * j, 3 + i * 97 + j * 13);
+        format!("[{}]", (0..8).map(entry).collect::<Vec<_>>().join(", "))
+    };
+    format!("[{}]", (0..8).map(row).collect::<Vec<_>>().join(", "))
+}
+
+#[test]
+fn eight_by_eight_matrices_of_big_fractions() {
+    // past `MAX_BITS` (the last) the answer is an error, never a hang
+    for digits in [30, 300, 3000] {
+        for word in ["inverse", "det", "rank", "rref"] {
+            let text = format!("{word}({})", big_fractions(digits));
+            on_small_stack(60, move || {
+                let defs = mathcore::Definitions::default();
+                if word == "det" || word == "rank" {
+                    let _ = mathcore::parse_with(&text, &defs);
+                } else {
+                    let _ = mathcore::parse_matrix(&text, &defs);
+                }
+            });
+        }
+    }
+}
