@@ -244,8 +244,10 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 32) `integrate(floor(t), t)` answered `0.5*floor(t)^2/0`, and from 0 to 2 inf (it is
       1); ceil and sign too: the substitution u = floor(t) divided by u′ = 0
 - [x] (round 32) Integrals to infinity: `inf`, only as a bound (the user's word, 2026-12-27)
-- [ ] Left by round 32, exact integrals: a continuity proof beside a pole takes about 100 ms
-      (`ends::inside`); still numeric: a pole `isolate` can't place, floor of what isn't
+- [ ] Left by round 32, exact integrals: a proven divergence takes up to 0.1 s, and 10 of 1126
+      unanswered ones 20 to 67 ms more than before the split (release); deep nests around |t|
+      (sin(sin(…))) take twice as long, in the search for F, the cause not looked into;
+      `1/(cos(3t)*floor(t))` over 0 is unanswered (floor(t) = 0 on [0, 1)); still numeric: a pole `isolate` can't place, floor of what isn't
       inverted, `max`, `min` and cases, bounds with letters, root sums at infinity
 - [ ] Left by round 32, numeric integrals: a slow tail is "can't tell" though it converges
       (∫₀^∞ sin(t)/t, sin(t²)); a constant keeps no error, so `a` may print digits its integral
