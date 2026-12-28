@@ -110,7 +110,16 @@ fn deciding(e: &Expr, x: &str) -> Vec<Expr> {
                 | Condition::NotInteger(_) => Vec::new(),
             })
             .collect(),
-        _ => Vec::new(),
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Guarded(..) => Vec::new(),
     };
     all.into_iter().filter(|d| depends_on(d, x)).collect()
 }
@@ -190,7 +199,18 @@ fn chosen(e: &Expr, written: Option<&Expr>, sign: &SignOf<'_>) -> Option<Resolve
             }
             Some(Resolved { value: otherwise.as_deref().cloned(), case: index(pieces.len()) })
         }
-        _ => None,
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Guarded(..) => None,
     }
 }
 
@@ -343,7 +363,18 @@ impl Splitter<'_> {
                 let divides_by_zero = *op == BinOp::Div && b == Ordering::Equal;
                 return (!divides_by_zero).then(|| times(a, b));
             }
-            _ => {}
+            Expr::Num(_)
+            | Expr::Const(_)
+            | Expr::Var(_)
+            | Expr::Bin(..)
+            | Expr::Call(..)
+            | Expr::Call2(..)
+            | Expr::Diff(..)
+            | Expr::Integrate { .. }
+            | Expr::RootSum { .. }
+            | Expr::Sum { .. }
+            | Expr::Piecewise { .. }
+            | Expr::Guarded(..) => {}
         }
         proven_sign(d, x, lo, hi).or_else(|| sign_from_a_root(d, x, lo, hi))
     }
@@ -433,10 +464,7 @@ pub(super) fn cut(f: &Expr, x: &str, lo: &Expr, hi: &Expr) -> Option<Cut> {
     };
     let mut found = Vec::new();
     piecewises(&f, x, &mut found);
-    let written = match found[..] {
-        [only] => Some(only.clone()),
-        _ => None,
-    };
+    let written = found.first().filter(|_| found.len() == 1).map(|&only| only.clone());
     let mut splitter = Splitter { x, written: written.clone(), letter: None, stretches: Vec::new() };
     splitter.split(&f, lo, hi, None)?;
     let stretches = splitter.joined();

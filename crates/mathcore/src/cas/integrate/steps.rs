@@ -99,8 +99,9 @@ fn split_line(
 
 /// `a`, `a and b`, `a, b and c`.
 fn listed(words: &[String]) -> String {
-    match words {
-        [head @ .., last] if !head.is_empty() => format!("{} and {last}", head.join(", ")),
-        _ => words.concat(),
+    match words.split_last() {
+        Some((last, head)) if !head.is_empty() => format!("{} and {last}", head.join(", ")),
+        Some((only, _)) => only.clone(),
+        None => String::new(),
     }
 }

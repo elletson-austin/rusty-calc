@@ -183,7 +183,16 @@ fn branch(node: &Expr, x: &str, at: &Expr) -> Option<i64> {
             }
             i64::try_from(pieces.len()).ok()
         }
-        _ => None,
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Guarded(..) => None,
     }
 }
 
@@ -214,10 +223,8 @@ fn split_step(cut: &Cut, x: &str) -> Option<Step> {
             .map(|s| Expr::Num(Number::Exact(s.middle)))
             .collect();
         all.retain(|node| {
-            middles.windows(2).any(|p| match p {
-                [a, b] => branch(node, x, a) != branch(node, x, b),
-                _ => false,
-            })
+            let ways: Vec<Option<i64>> = middles.iter().map(|at| branch(node, x, at)).collect();
+            ways.windows(2).any(|pair| pair.first() != pair.last())
         });
     }
     let var = Var::new(x).ok()?;
@@ -413,7 +420,18 @@ fn from_primitive(f: &Expr, x: &str, at: &Expr, letter: &Expr, lower: bool) -> O
             Expr::Piecewise { pieces, otherwise }
         }
         // one formula, or one with conditions: F(b) − F(a) is today's to give
-        _ => return None,
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Neg(_)
+        | Expr::Bin(..)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Guarded(..) => return None,
     };
     Some(Verdict::exact(result))
 }
