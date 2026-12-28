@@ -116,7 +116,7 @@ fn grouped(c: &Number, factors: &SortedMap<Atom, i64>) -> Option<Grouped> {
         if index == Integer::from(2i64) {
             let (k, root) = into_factor(radical(&n)?);
             coefficient = Number::fold(BinOp::Mul, &coefficient, &k)?;
-            found.extend(root.0.into_iter());
+            found.extend(root.0);
             continue;
         }
         // 4^(1/3) is 2^(2/3): a number has one base (`power_of_a_perfect_power`)
