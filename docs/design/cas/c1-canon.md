@@ -386,3 +386,31 @@ nest of `1/sqrt(pi*…)` doubled at every level (a `(pi*…)^(-1/2)` nest did be
 **Left.** Two numeric bases sharing a radical (3 and 12 share √3) with number exponents: the
 smaller takes it, so `3^(1/3)*sqrt(3)*12^(1/3)` can come out two ways by how it's grouped.
 A number that isn't squarefree takes a root only for a number exponent. Checked by: `simplify.rs`, `number.rs`, `canon.rs`, `properties.rs`.
+
+## Powers of positive powers, inverse trig at textbook values, as built (2026-12-27)
+
+**A power of a positive power comes onto its base** (`rules.rs`, `power_of_a_positive_power`):
+(bᵘ)ᵛ = b^(u·v) for b > 0 and real u, v, whenever v isn't a whole number. `sqrt(e^2)` is e,
+`(e^2)^(1/3)` is e^(2/3), `sqrt(pi^3)` is pi^(3/2), `sqrt(e^x)` is e^(x/2), `sqrt(2)^x` is
+2^(x/2), `sqrt(2*2^(1/3))` is 2^(2/3). `cbrt` as `sqrt`. So `solve(ln(x^2) = 2, x)` is
+`x = -e or x = e`. Letter exponents too, not roots alone: powers of one base merge, so
+(e²)ˣ·(e²)^(1/3 − x) is a root however the rest is grouped, and e² can't stay a base beside
+it. The exponent is multiplied out ((x + 1)/3 is x/3 + 1/3), as adding to it would. A base
+of unknown sign keeps its form and guards (`sqrt(x^2)`), as does an exponent with i in it.
+A root also comes off a product that all comes out (`sqrt(4*e^2)` is 2e; `sqrt(2*e^2)`
+stays). Not 1ˣ: `sqrt(1^x)` stays, since the integrator takes 1^(x/2) for an exponential and
+divides by ln 1.
+
+**A number that's a power of a smaller one** (`power_of_a_perfect_power`, numbers to 128
+bits): 8^(1/6) is `sqrt(2)`, 4^(1/3) is 2^(2/3), for a number exponent. 4^x stays. With
+letters in the exponent, its number comes out: 4^(x + 1/3) is 2^(2/3)·4^x. `cbrt` of a
+perfect cube is a number (`cbrt(-8)` is −2); `cbrt(4)` stays.
+
+**asin, acos and atan** give the textbook angle of a textbook value (`inverse_at_textbook_value`,
+which reads `trig_at_textbook_angle` the other way): `asin(1)` is pi/2, `acos(1)` is 0,
+`atan(sqrt(3))` is pi/3. So `atan(1) - pi/4` is exactly 0.
+
+**Left.** Bases that share a radical without being powers of one number (3 and 12, by √3):
+`3^(1/3)*sqrt(3)*12^(1/3)` can still come out two ways. One form needs every base factored
+into primes (12^(1/3) as 2^(2/3)·3^(1/3), and `sqrt(6)` against `sqrt(2)*sqrt(3)`), which
+isn't built.
