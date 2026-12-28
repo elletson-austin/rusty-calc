@@ -7269,3 +7269,48 @@ proptest! {
         }
     }
 }
+
+// ---- P(k)·r^k and telescoping sums (round 35, C5) ----
+
+/// The closed form of `text` against its terms added, at n = 0 to 8.
+fn a_closed_form_counts(text: &str) -> Result<(), TestCaseError> {
+    let e = parse(text).unwrap();
+    let closed = simplify(&e).to_expr();
+    prop_assert!(!closed.to_string().starts_with("sum("), "{}: {}", text, closed);
+    let value = |e: &Expr, n: f64| compile(e, &["n"]).unwrap().eval(&[n]);
+    for n in [0.0, 1.0, 2.0, 2.5, 5.0, 8.0] {
+        let (counted, found) = (value(&e, n), value(&closed, n));
+        prop_assert!(
+            (counted - found).abs() <= 1e-7 * (1.0 + counted.abs()),
+            "{}: {} at {}: {} {}",
+            text,
+            closed,
+            n,
+            counted,
+            found
+        );
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn a_polynomial_times_a_power_is_summed(
+        c in prop::collection::vec(-3i64..4, 1..5),
+        r in prop::sample::select(vec!["2", "3", "-2", "1/2", "-1/3", "1", "-1"]),
+        lo in 0i64..4,
+    ) {
+        let p = c.iter().enumerate().map(|(j, c)| format!("({c})*k^{j}")).collect::<Vec<_>>().join(" + ");
+        a_closed_form_counts(&format!("sum(({p})*({r})^k, k, {lo}, n)"))?;
+    }
+
+    #[test]
+    fn a_telescoping_rational_sum_is_summed(
+        a in 0i64..4,
+        d in 1i64..5,
+        s in prop::sample::select(vec![1i64, 2, 3]),
+        lo in 1i64..4,
+    ) {
+        a_closed_form_counts(&format!("sum(1/(({s}*k + {a})*({s}*k + {a} + {s}*{d})), k, {lo}, n)"))?;
+    }
+}

@@ -3535,3 +3535,29 @@ fn grouping_numeric_roots_is_bounded() {
         });
     }
 }
+
+/// The closed forms of round 35 (C5): high degrees, many parameters, denominators of the
+/// highest degree and roots far apart.
+#[test]
+fn closed_forms_of_weighted_and_rational_sums_are_bounded() {
+    let chain = (0..30).map(|j| format!("(k + {j})")).collect::<Vec<_>>().join("*");
+    let apart =
+        (0..15).map(|j| format!("1/((k + {j}/17)*(k + {j}/17 + 32))")).collect::<Vec<_>>().join(" + ");
+    for text in [
+        format!("sum(1/({chain}), k, 1, n)"),
+        format!("sum({apart}, k, 1, n)"),
+        "sum(k^10*2^k, k, 1, n)".to_string(),
+        "sum((a*k + b)^10*r^k, k, 1, n)".to_string(),
+        "sum((k + a + b + c + d + f)^10*r^k, k, 1, n)".to_string(),
+        "sum(((k + 1)^10)^10*2^k, k, 1, n)".to_string(),
+        "sum(k*2^(10^30*k), k, 1, n)".to_string(),
+        "sum(1/(k*(k + 1)), k, 10^400, n)".to_string(),
+        "sum(1/(k + 1)^1000, k, 1, n)".to_string(),
+    ] {
+        on_small_stack(60, move || {
+            if let Ok(e) = parse(&text) {
+                let _ = simplify(&e);
+            }
+        });
+    }
+}
