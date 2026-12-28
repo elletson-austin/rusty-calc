@@ -449,3 +449,10 @@ fn a_wave_that_grows_has_no_limit() {
     // two frequencies aren't read
     assert!(matches!(definite(&p("sin(t) + cos(2t)"), "t", &p("0"), &bound("inf")), Verdict::CantTell(_)));
 }
+
+/// Round 35, I2: twenty levels of a floor, each a periodic family of asin roots, took 1.3 s
+/// to leave unanswered (each block of n enclosed the asin again).
+#[test]
+fn a_floor_of_many_periodic_levels_stays_unanswered() {
+    assert!(undecided("floor((sin(t) - atan(pi))*abs(exp(pi)))", "0", "1"));
+}

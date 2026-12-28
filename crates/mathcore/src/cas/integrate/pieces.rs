@@ -362,7 +362,8 @@ fn solved_zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Opti
                 }
                 Some(n) => {
                     let mut near = Near::default();
-                    members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
+                    let family = Family::new(&case.root, n);
+                    members(&family, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
                     // each n is its own point, so the split would be given up on anyway
                     if near.within > MAX_POINTS {
                         return None;
@@ -459,10 +460,49 @@ struct Near {
     within: usize,
 }
 
+/// The precision a family's members are sifted at: a member kept that another precision
+/// would drop is placed exactly afterwards.
+const SIFT_BITS: u64 = 32;
+
+/// A family of roots in the whole number n, ready to be enclosed for a block of n. Most are
+/// a + b·n, whose a and b are then enclosed once: an asin in a costs a millisecond, and a
+/// block of every n that's looked at paid it again.
+struct Family<'a> {
+    root: &'a Expr,
+    n: &'a str,
+    linear: Option<(Interval, Interval)>,
+}
+
+impl<'a> Family<'a> {
+    fn new(root: &'a Expr, n: &'a str) -> Family<'a> {
+        let at =
+            |e: &Expr| enclose::over(e, Precision::new(SIFT_BITS), "", &Interval::point(Rational::ZERO)).ok();
+        let linear = || {
+            let step = simplify(&diff(root, n).ok()?).to_expr();
+            if depends_on(&step, n) {
+                return None;
+            }
+            let first = substitute(root, n, &Expr::int(0)).ok()?;
+            Some((at(&first)?, at(&step)?))
+        };
+        Family { root, n, linear: linear() }
+    }
+
+    fn over(&self, block: &Interval) -> Result<Interval, Fail> {
+        let p = Precision::new(SIFT_BITS);
+        match &self.linear {
+            Some((first, step)) => {
+                p.mul(step, block).and_then(|moved| p.add(first, &moved)).ok_or(Fail::Maybe)
+            }
+            None => enclose::over(self.root, p, self.n, block),
+        }
+    }
+}
+
 /// The n in `ks` whose members may lie in `range`: most are far off, told by one interval
 /// for a whole block of n, before the dearer work of tidying and placing them. Halves the
 /// block, so 7 deep at most.
-fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near) {
+fn members(family: &Family<'_>, ks: (i64, i64), range: &Range, near: &mut Near) {
     let (first, last) = ks;
     if near.within > MAX_POINTS {
         return;
@@ -470,7 +510,7 @@ fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near)
     let count = usize::try_from(last - first + 1).unwrap_or(usize::MAX);
     let whole = |k: i64| Rational::integer(i128::from(k));
     let block = Interval::new(whole(first), whole(last));
-    let at = block.map(|block| enclose::over(root, Precision::new(BITS), n, &block));
+    let at = block.map(|block| family.over(&block));
     let within = match at {
         Some(Ok(at)) if range.misses(&at) => return,
         // no real number for any n of the block
@@ -489,8 +529,8 @@ fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near)
         return;
     }
     let middle = first + (last - first) / 2;
-    members(root, n, (first, middle), range, near);
-    members(root, n, (middle + 1, last), range, near);
+    members(family, (first, middle), range, near);
+    members(family, (middle + 1, last), range, near);
 }
 
 /// The bounds' intervals, the lower first; `None` for an infinite one. A finite bound with
