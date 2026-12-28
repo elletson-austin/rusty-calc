@@ -363,7 +363,7 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
     for piece in pieces {
         match piece {
             // √u ≠ 0 is u > 0: one condition, and it says √u is defined too
-            Piece::NonZero(c) if let Some(u) = c.sqrt_argument() => {
+            Piece::NonZero(c) if let Some(u) = c.sqrt_argument().filter(|u| real_root(u)) => {
                 let zero = Canon::of(&Expr::int(0)).expect("a number has a form");
                 all.insert(Piece::Holds(vec![expanded(u), zero], vec![Rel::Greater]));
             }
@@ -403,6 +403,12 @@ fn normalized(pieces: &BTreeSet<Piece>, both: [&BTreeSet<Piece>; 2], reducible: 
         }
     }
     all
+}
+
+/// Whether √u is meant as a real root, so that it's only where u ≥ 0: not for a u with i in
+/// it or a number known to be negative (√(−1) is i, which isn't 0).
+fn real_root(u: &Canon) -> bool {
+    u.to_expr().is_some_and(|u| identities::may_be_squared(&u))
 }
 
 /// `c` without its sign, when it's one term: for a piece that must only be defined.

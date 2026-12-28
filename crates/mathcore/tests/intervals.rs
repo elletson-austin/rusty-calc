@@ -169,12 +169,10 @@ fn an_interval_with_no_whole_number_in_it() {
 /// tell": the guard is kept, as before the finer precisions were skipped for these.
 #[test]
 fn a_guard_outside_a_domain_is_kept() {
-    for a in ["asin(pi^(1/3))", "(-1)^tan(-2)", "ln(sin(4))"] {
+    for a in ["asin(pi^(1/3))", "(-1)^tan(-2)", "ln(sin(4))", "sqrt(sin(4))"] {
         let kept = simplified(&format!("{a}/{a}"));
         assert_eq!(kept, format!("1 {{{a} ≠ 0}}"));
     }
-    // a root that mustn't be 0 is what's under it being above 0
-    assert_eq!(simplified("sqrt(sin(4))/sqrt(sin(4))"), "1 {sin(4) > 0}");
 }
 
 /// `MAX_SERIES` (cas/enclose.rs) is a node-count admission cutoff, not a precision knob: a

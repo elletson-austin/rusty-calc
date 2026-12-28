@@ -449,7 +449,7 @@ fn without_root(atom: &Expr, k: i64, any: bool) -> Option<Vec<(Canon, i64)>> {
     Some(factors)
 }
 
-fn may_be_squared(u: &Expr) -> bool {
+pub(crate) fn may_be_squared(u: &Expr) -> bool {
     let at_least_0 = Condition::Compare { sides: vec![u.clone(), Expr::int(0)], ops: vec![Rel::GreaterEq] };
     !has_i(u) && simplify::decided(&at_least_0) != Some(false)
 }

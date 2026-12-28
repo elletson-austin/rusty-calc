@@ -377,5 +377,9 @@ worked out (`rules.rs`, `trig_at_textbook_angle`): `sin(pi/4)` is `sqrt(2)/2`. S
 `q^approx(-1e300)`, which reads back as `approx(0)` (found by `canon_reads_back_as_itself`):
 the merge now goes through `power`.
 
-**Left.** Two numeric bases sharing a radical (12 and 27 share √3): the first in order takes
-it. Checked by: `simplify.rs`, `number.rs`, `canon.rs`, `properties.rs`.
+**1/sqrt(2*pi) is sqrt(2*pi)/(2*pi)**, as 1/√2 is √2/2: `(2*pi)^(-1/2)` already printed that
+way, and a whole part taken out of a product's exponent can't be put back.
+
+**Left.** Two numeric bases sharing a radical (3 and 12 share √3) with number exponents: the
+smaller takes it, so `3^(1/3)*sqrt(3)*12^(1/3)` can come out two ways by how it's grouped.
+A number that isn't squarefree takes a root only for a number exponent. Checked by: `simplify.rs`, `number.rs`, `canon.rs`, `properties.rs`.

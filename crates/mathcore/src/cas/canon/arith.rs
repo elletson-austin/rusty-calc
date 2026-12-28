@@ -79,7 +79,7 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
             exponent = add(exponent, number(Number::int(k)))?;
         }
         // √b = q·(its atom), so the atom's k-th power is b^(k/2) over q^k
-        if let Some((q, root)) = square_root_of(&base)
+        if let Some((q, root)) = taken_root(&base, &exponent, factors)
             && let Some(k) = factors.remove(&root)
         {
             let halves = Number::Exact(Rational::new(i128::from(k), 2)?);
@@ -128,13 +128,15 @@ pub(super) fn unmerged_base(factors: &SortedMap<Atom, i64>) -> Option<Canon> {
                     || again
                     || own_atom(base).is_some_and(|own| factors.contains_key(own))
                     || whole_part(base, exponent).is_some()
-                    || rooted && square_root_of(base).is_some_and(|(_, r)| factors.contains_key(&r));
+                    || rooted && taken_root(base, exponent, factors).is_some();
                 (base, to_settle)
             }
-            // π·√π is π^(3/2) and √π·√π is π; √m for a number m is `from_term`'s
+            // π·√π is π^(3/2) and √π·√π is π; √m for a number m is `from_term`'s. 1/√(2π)
+            // is √(2π)/(2π), as 1/√2 is √2/2: a whole part taken out of a product's exponent
+            // can't be put back, so it always comes out (1/√π stays: π is an atom)
             Atom::Call(Func::Sqrt, u) if u.as_number().is_none() => {
                 let to_settle =
-                    k.unsigned_abs() != 1 || own_atom(u).is_some_and(|own| factors.contains_key(own));
+                    k.unsigned_abs() != 1 || own_atom(u).map_or(k < 0, |own| factors.contains_key(own));
                 (u, to_settle)
             }
             Atom::Num(_)
@@ -176,6 +178,15 @@ pub(super) fn square_root_of(base: &Canon) -> Option<(Rational, Atom)> {
     let (product, Number::Exact(q)) = root.terms.iter().next()? else { return None };
     let (atom, _) = product.0.iter().next()?;
     Some((q.clone(), atom.clone()))
+}
+
+/// √base among `factors`, when base^exponent takes it in. A number that isn't squarefree
+/// (12, whose root is 2·√3) takes it only for a number exponent: enough for
+/// `12^(1/4)·12^(1/4)·12^(1/4)` to be `12^(3/4)` however it's grouped, while `sqrt(2)*8^x`
+/// stays as written.
+fn taken_root(base: &Canon, exponent: &Canon, factors: &SortedMap<Atom, i64>) -> Option<(Rational, Atom)> {
+    square_root_of(base)
+        .filter(|(q, root)| factors.contains_key(root) && (*q == Rational::ONE || exponent.terms.is_empty()))
 }
 
 /// The atom a base is, when its own whole powers go in the exponent. Not another power's:
