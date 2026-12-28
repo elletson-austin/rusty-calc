@@ -210,6 +210,8 @@ pub fn label_corners(
         (Corner::MARK_NEAR, Clear::All),
         (Corner::MARK_FAR, Clear::All),
         (Corner::MARK_NEAR, Clear::Dots),
+        // further off and over a number before over a dot, which would hide the text
+        (Corner::MARK_FAR, Clear::Dots),
         (Corner::MARK_NEAR, Clear::Texts),
     ];
     let inside = |a: &[f64; 4]| a[0] >= 0.0 && a[1] >= 0.0 && a[2] <= size.0 && a[3] <= size.1;

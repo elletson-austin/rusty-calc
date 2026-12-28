@@ -2083,7 +2083,9 @@ fn a_value_over_a_grid_is_colored_by_angle_and_size() {
 fn a_value_over_a_grid_in_3d_is_its_modulus_surface() {
     for scale in SCALES {
         let mut harness = picture_harness(scale);
-        for (value, name) in [("c^2 + 1", "3d_modulus_surface"), ("(c^2 - 1)/(c^2 + 1)", "3d_modulus_poles")]
+        // each with where the cursor goes from the middle, in the view's heights
+        for (value, name, off) in
+            [("c^2 + 1", "3d_modulus_surface", 0.0), ("(c^2 - 1)/(c^2 + 1)", "3d_modulus_poles", 0.08)]
         {
             let file = format!("c = grid(-2 - 2i, 2 + 2i, 400)\nw = {value}\n    plot colormap\n");
             harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, &file));
@@ -2095,7 +2097,7 @@ fn a_value_over_a_grid_in_3d_is_its_modulus_surface() {
             assert!(surface.count_in(cyan, (0.5, 0.0, 1.0, 0.15)) > surface.visible(50.0), "the key");
             // under the cursor: the point, w and |w|
             let rect = harness.state().viewport.rect().expect("drawn");
-            harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(20.0, 30.0)));
+            harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(-off, off) * rect.height()));
             let hovered = shot(&mut harness, &format!("{name}_hover"), scale);
             let row = |s: &Shot| s.pixels[..s.width * (s.height / 5)].to_vec();
             assert_ne!(row(&hovered), row(&surface), "the panel has its line at the cursor");
@@ -2113,8 +2115,8 @@ fn close_marks_on_a_hovered_curve_keep_off_each_other() {
         let mut harness = gpu_harness(scale);
         run(&mut harness, &["y = x^3 - x", "view xy", "range x -16 16", "range y -10 10"]);
         let rect = harness.state().viewport.rect().expect("drawn");
-        // on the curve at x = 2, y = 6
-        let at = rect.center() + egui::vec2(2.0 / 16.0, -6.0 / 10.0) * rect.size() / 2.0;
+        // on the curve at x = 2, y = 6 (32 units across, and as many points a unit up)
+        let at = rect.center() + egui::vec2(2.0, -6.0) * rect.width() / 32.0;
         harness.event(egui::Event::PointerMoved(at));
         let marked = shot(&mut harness, "2d_focus_close_marks", scale);
         assert_all_plots_visible(&harness, &marked);
