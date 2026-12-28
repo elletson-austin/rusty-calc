@@ -119,7 +119,8 @@ fn what_is_not_shown_stays_undecided() {
         // more jumps than are listed, and points that depend on a letter
         ("floor(t)", "0", "1000"),
         ("1/(t - a)", "0", "1"),
-        ("abs(t)", "0", "a"),
+        // two letters: F(b) − F(a) by cases is a difference of two
+        ("abs(t)", "b", "a"),
         // a pole at a root of a quintic isn't found, and nothing is claimed
         ("1/(t^5 + t - 1)", "0", "1"),
     ] {

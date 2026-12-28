@@ -1,8 +1,8 @@
 //! Numeric integrals that know their error (analysis.md): `estimate`, and infinite bounds in
 //! both rules.
 //!
-//! |t| is written `max(t, -t)` here: the exact step (cas/integrate) splits at `abs`, and the
-//! rule under test would never be reached.
+//! |t| is written `sqrt(t^2)` here: the exact step (cas/integrate) splits at `abs` and takes
+//! `max` by cases, and the rule under test would never be reached.
 
 use mathcore::{
     Constant, Definitions, Estimate, Expr, IntegralStop, Number, Var, Verdict, compile, estimate, mentions,
@@ -61,10 +61,10 @@ fn the_error_is_carried_through_the_expression() {
     right(found(&format!("{base}*{base}")), i * i, 11);
     right(found(&format!("sin({base})")), i.sin(), 11);
     right(found(&format!("1/{base}^2")), 1.0 / (i * i), 11);
-    right(found("integrate(t, t, 0, integrate(max(t, -t), t, -1, 1))"), 0.5, 11);
-    right(found("integrate(integrate(max(s - t, t - s), s, 0, 1), t, 0, 1)"), 1.0 / 3.0, 9);
+    right(found("integrate(t, t, 0, integrate(sqrt(t^2), t, -1, 1))"), 0.5, 11);
+    right(found("integrate(integrate(sqrt((s - t)^2), s, 0, 1), t, 0, 1)"), 1.0 / 3.0, 9);
     // 0 everywhere for some of the outer variables' values, which is no failure inside
-    right(found("integrate(integrate(integrate(max(s*t*u, -s*t*u), s, 0, 1), t, 0, 1), u, 0, 1)"), 0.125, 9);
+    right(found("integrate(integrate(integrate(sqrt((s*t*u)^2), s, 0, 1), t, 0, 1), u, 0, 1)"), 0.125, 9);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn cancelling_digits_are_lost_and_said_to_be() {
     let big = found(&format!("10^15*{base} - 10^15*{base} + 1"));
     assert!(big.error > 0.1, "{big:?}");
     // cancellation inside the integrand
-    let inside = found("integrate(max(t + 10^12, -t - 10^12) - 10^12, t, 0, 1)");
+    let inside = found("integrate(sqrt((t + 10^12)^2) - 10^12, t, 0, 1)");
     assert!(inside.error > 1e-5, "{inside:?}");
     right(inside, 0.5, 2);
 }
@@ -81,7 +81,7 @@ fn cancelling_digits_are_lost_and_said_to_be() {
 #[test]
 fn a_condition_nearer_than_the_error_is_undecided() {
     // ∫₋₁¹ |t| is 1, to within its error: which side of 1 isn't known
-    let base = "integrate(max(t, -t), t, -1, 1)";
+    let base = "integrate(sqrt(t^2), t, -1, 1)";
     assert_eq!(stop(&format!("{{{base} < 1: 2, 3}}")), IntegralStop::Undecided);
     right(found(&format!("{{{base} < 2: 2, 3}}")), 2.0, 12);
 }
@@ -89,16 +89,16 @@ fn a_condition_nearer_than_the_error_is_undecided() {
 #[test]
 fn an_integral_that_does_not_settle_stops_the_whole_value() {
     assert!(
-        matches!(stop("integrate(1/max(t, -t), t, -1, 1)"), IntegralStop::NotSettling(at) if at.abs() < 1e-6)
+        matches!(stop("integrate(1/sqrt(t^2 + t - t), t, -1, 1)"), IntegralStop::NotSettling(at) if at.abs() < 1e-6)
     );
-    assert!(matches!(stop("2 + 0*integrate(1/max(t, -t), t, -1, 1)"), IntegralStop::NotSettling(_)));
+    assert!(matches!(stop("2 + 0*integrate(1/sqrt(t^2 + t - t), t, -1, 1)"), IntegralStop::NotSettling(_)));
     assert!(matches!(
-        stop("integrate(integrate(1/max(s, -s), s, -t, t), t, 1, 2)"),
+        stop("integrate(integrate(1/sqrt(s^2 + s - s), s, -t, t), t, 1, 2)"),
         IntegralStop::NotSettling(_)
     ));
-    assert!(matches!(stop("integrate(sqrt(t)*max(t, -t), t, -1, 1)"), IntegralStop::Undefined(_)));
-    assert_eq!(stop("integrate({max(t, 0) < 2: 0, 1}, t, 0, 1)"), IntegralStop::AllZero);
-    assert_eq!(stop("integrate(sin(1000000000*max(t, -t)), t, 0, 1)"), IntegralStop::TooCostly);
+    assert!(matches!(stop("integrate(sqrt(t)*sqrt(t^2), t, -1, 1)"), IntegralStop::Undefined(_)));
+    assert_eq!(stop("integrate({max(t, 0) + floor(t - t + 0.5) < 2: 0, 1}, t, 0, 1)"), IntegralStop::AllZero);
+    assert_eq!(stop("integrate(sin(1000000000*sqrt(t^2)), t, 0, 1)"), IntegralStop::TooCostly);
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn infinite_bounds_in_the_fixed_rule() {
 #[test]
 fn a_pole_as_a_bound_is_not_infinity() {
     for bound in ["1/0", "-ln(0)", "1/x"] {
-        let e = parse(&format!("integrate(e^(-max(t, -t)), t, 0, {bound})")).unwrap();
+        let e = parse(&format!("integrate(e^(-sqrt(t^2)), t, 0, {bound})")).unwrap();
         assert!(matches!(e, Expr::Integrate { .. }), "no longer the fixed rule's: {e}");
         let f = compile(&e, &["x"]).unwrap();
         assert!(f.eval(&[0.0]).is_nan(), "{bound}: {}", f.eval(&[0.0]));
@@ -181,17 +181,17 @@ fn a_defined_integral_stores_the_adaptive_value() {
     let complex = defined("integrate(e^(-t^2), t, 0, 1000) + i").unwrap();
     assert!((complex[0] - half_root_pi).abs() < 1e-12 && complex[1] == 1.0, "{complex:?}");
     // about five digits known: the best value is kept
-    let root = defined("integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)").unwrap();
+    let root = defined("integrate(1/sqrt(sqrt((t - 0.3)^2)), t, 0, 1)").unwrap();
     let exact = 2.0 * (0.3f64.sqrt() + 0.7f64.sqrt());
     assert!((root[0] - exact).abs() < 1e-4, "{root:?}");
-    assert_eq!(defined("integrate(t*max(t, -t), t, -1, 1)"), Ok(vec![0.0]));
+    assert_eq!(defined("integrate(t*max(t, -t + floor(t - t + 0.5)), t, -1, 1)"), Ok(vec![0.0]));
 }
 
 #[test]
 fn a_defined_integral_that_cant_tell_stores_nothing() {
     for (body, why) in [
-        ("integrate(1/max(t, -t), t, -1, 2)", "doesn't settle"),
-        ("floor(integrate(max(t, -t), t, -1, 1))", "can't tell: "),
+        ("integrate(1/sqrt(t^2 + t - t), t, -1, 2)", "doesn't settle"),
+        ("floor(integrate(sqrt(t^2), t, -1, 1))", "can't tell: "),
         ("integrate(cos(t^2), t, 0, 1000)", "too much work"),
     ] {
         let problem = defined(body).expect_err(body);
@@ -220,7 +220,7 @@ fn slow_tails_are_summed_between_their_zeros() {
         assert!(whole.error < 1e-6, "{f}: {whole:?}");
     }
     // what doesn't fall to 0 has no value
-    for f in ["sin(t)*(1 + 1/(1 + t))", "sin(t)*(0.001 + 1/(1 + t))", "max(sin(t), -sin(t))/(1 + t)"] {
+    for f in ["sin(t)*(1 + 1/(1 + t))", "sin(t)*(0.001 + 1/(1 + t))", "sqrt(sin(t)^2)/(1 + t)"] {
         let answer = estimate(&over(f, 0.0, INF), false).unwrap().unwrap();
         assert!(matches!(answer, Verdict::CantTell(_)), "{f}: {answer:?}");
     }
