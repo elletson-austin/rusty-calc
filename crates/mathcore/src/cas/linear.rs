@@ -13,7 +13,7 @@
 //!    the way are only ever the answer's size, so this reaches much further: eliminating
 //!    over fractions overflowed i128 for `apart` with 15 distinct roots, whose answer has
 //!    denominators near 14!.
-//! 2. **Gauss–Jordan over the fractions** (`gauss_jordan`): what decides that a system is
+//! 2. **Gauss–Jordan over the fractions** (`field_matrix.rs`): what decides that a system is
 //!    singular (modulo a prime it only looks singular), and answers with fractions too big
 //!    to rebuild from four primes (past about 2⁶²).
 //!
@@ -43,7 +43,9 @@ pub fn solve_linear(rows: &[Vec<Rational>], rhs: &[Rational]) -> Option<Vec<Rati
     if n > MAX_UNKNOWNS || rhs.len() != n || rows.iter().any(|row| row.len() != n) {
         return None;
     }
-    solve_by_primes(rows, rhs).or_else(|| gauss_jordan(rows, rhs))
+    // over the fractions when the primes don't do it: a singular matrix, or a number too big
+    solve_by_primes(rows, rhs)
+        .or_else(|| FieldMatrix::new(rows.to_vec(), n, Rational::ONE).solve(rhs, first).ok().flatten())
 }
 
 /// The solution worked out modulo primes, when one is found and checked. Each equation is
@@ -172,8 +174,7 @@ fn solves(rows: &[Vec<Rational>], rhs: &[Rational], u: &[Rational]) -> Option<bo
 }
 
 /// The solution modulo a prime p of the whole augmented system `m` = [A | b] (one row per
-/// equation, the right-hand side last), by `gauss_jordan` over `ModP`; `None` when A is
-/// singular modulo p.
+/// equation, the right-hand side last); `None` when A is singular modulo p.
 fn solve_mod(m: &[Vec<Integer>], p: u64) -> Option<Vec<u64>> {
     let (rows, rhs): (Vec<Vec<ModP>>, Vec<ModP>) = m
         .iter()
@@ -183,37 +184,10 @@ fn solve_mod(m: &[Vec<Integer>], p: u64) -> Option<Vec<u64>> {
             (residues, b)
         })
         .unzip();
-    Some(gauss_jordan(&rows, &rhs)?.into_iter().map(ModP::value).collect())
-}
-
-/// The solution by Gauss–Jordan elimination, over any field (the fractions, or numbers
-/// modulo a prime for `solve_mod`): `None` when singular or on overflow.
-fn gauss_jordan<K: Field>(rows: &[Vec<K>], rhs: &[K]) -> Option<Vec<K>> {
     let n = rows.len();
-    // the augmented matrix [A | b]
-    let mut m: Vec<Vec<K>> =
-        rows.iter().zip(rhs).map(|(row, b)| [row.as_slice(), std::slice::from_ref(b)].concat()).collect();
-    for col in 0..n {
-        // a row at or below the diagonal with a number in this column: none means singular
-        let pivot = (col..n).find(|&r| !m[r][col].is_zero())?;
-        m.swap(col, pivot);
-        let lead = m[col][col].clone();
-        for entry in m[col].iter_mut() {
-            *entry = entry.checked_div(&lead)?;
-        }
-        // clear the column everywhere else (Gauss–Jordan: no back substitution needed)
-        let pivot_row = m[col].clone();
-        for (r, row) in m.iter_mut().enumerate() {
-            let factor = row[col].clone();
-            if r == col || factor.is_zero() {
-                continue;
-            }
-            for (entry, p) in row[col..].iter_mut().zip(&pivot_row[col..]) {
-                *entry = entry.checked_sub(&factor.checked_mul(p)?)?;
-            }
-        }
-    }
-    Some(m.into_iter().map(|mut row| row.swap_remove(n)).collect())
+    let one = ModP::of(&Integer::ONE, p);
+    let u = FieldMatrix::new(rows, n, one).solve(&rhs, first).ok()??;
+    Some(u.into_iter().map(ModP::value).collect())
 }
 
 #[cfg(test)]
