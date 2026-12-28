@@ -225,3 +225,10 @@ fn slow_tails_are_summed_between_their_zeros() {
         assert!(matches!(answer, Verdict::CantTell(_)), "{f}: {answer:?}");
     }
 }
+
+#[test]
+fn a_constant_has_work_left_for_its_slow_tail() {
+    // the rule alone uses up a constant's work before it can fail
+    let found = defined("integrate(cos(t)/ln(t + 1 + 1), t, 0, inf)").unwrap();
+    assert!((found[0] - 0.375_192_687_848).abs() < 1e-9, "{found:?}");
+}

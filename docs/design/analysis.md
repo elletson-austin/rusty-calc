@@ -311,7 +311,8 @@ An integral to ±inf that the rule can't settle, whose integrand goes on oscilla
 averages of its partial sums bracket its sum when the m-th and (m+1)-th differences of the
 lobes' sizes keep their signs (Euler's transformation). Only for a real integrand, an
 integral inside no other, and only after the rule has failed. 20 lobes are looked at, of 32
-to 256.
+to 256. A constant's rule can use up its work before it fails, so a tail then gets half a
+constant's work of its own, once in a value.
 
 **Seen, not proven.** That the lobes alternate, fall and have differences of signs (−1)ʲ is
 checked on the last 20 and assumed for the rest. That they fall to 0 (not to a constant, where
@@ -363,9 +364,9 @@ A constant's error is kept and carried to what is printed. `Number` and `Expr` d
 - **Independent errors.** Two uses of one constant are bounded separately (first order, no
   correlation): `b - 2*a` with `b = 2*a` is "can't tell", not 0, when a's error is large.
 - **Work.** A file with no such constant does nothing new. With one, each later function is
-  read twice; a constant made from others adds no integration. Slider timings are in the
-  round's report.
+  read twice; a constant made from others adds no integration. A slider, release, 60 values: 0.4 to
+  2.5 ms where the integrals settle, at most 27 ms where one is refused or is a slow tail
+  (40 ms for two slow tails in a chain); 46 ms was the worst before.
 - **Still claimed** (all digits printed): a formula with a variable left in it, which is exact
-  work (`show a*x`, `diff(a*x^2, x)`); `eigen`, whose numbers come from the CAS; numeric
-  solve, critical points, equilibria and cursor values. `solve` and `rank` treat the value
-  as any approximate number.
+  work (`show a*x`, `diff(a*x^2, x)`); numeric solve, critical points, equilibria and cursor
+  values. `solve`, `eigen` and `rank` treat the value as any approximate number.

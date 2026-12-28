@@ -209,8 +209,11 @@ pub(crate) fn of_matrices_parameters(
         .iter()
         .flat_map(|(param, &n)| (0..n).flat_map(move |r| (0..n).map(move |c| entry_name(param, r, c))))
         .collect();
-    let stray: BTreeSet<String> =
-        worked.iter().flat_map(free_vars).filter(|v| !numbers.contains(v) && !hidden.contains(v)).collect();
+    let stray: BTreeSet<String> = worked
+        .iter()
+        .flat_map(free_vars)
+        .filter(|v| !defs.may_use(v, &numbers) && !hidden.contains(v))
+        .collect();
     if !stray.is_empty() {
         return Err(MathError::new(format!(
             "unknown variable(s) {}: a function uses only its parameters",

@@ -29,6 +29,14 @@ pub(crate) const BUDGET: f64 = 30_000_000.0;
 /// slider inside it moves, and a row's in the display column.
 pub(crate) const CONSTANT_BUDGET: f64 = 1_000_000.0;
 
+/// The least work a slow tail is tried with (`slow_tail`): for a constant the rule itself
+/// may have used up all there was before finding that it doesn't settle.
+const TAIL_WORK: f64 = 500_000.0;
+
+/// What is left after a slow tail that was tried with more than was left: no work, and no
+/// second time.
+const SPENT: f64 = -1e300;
+
 /// The relative error of the special functions (special.rs: 1e-13).
 const SPECIAL: f64 = 2e-13;
 
@@ -624,20 +632,28 @@ where
     };
     let unsettled = match failure {
         Failure::NotSettling(_) | Failure::TooManyPieces => true,
-        Failure::Undefined(_) | Failure::AllZero | Failure::Stopped => false,
+        // out of work, not stopped by an integral inside
+        Failure::Stopped => matches!(slots[0].stop, Some(IntegralStop::TooCostly)),
+        Failure::Undefined(_) | Failure::AllZero => false,
     };
-    if !unsettled || slots[0].error > 0.0 {
+    let left = slots[0].value.value();
+    if !unsettled || slots[0].error > 0.0 || left <= SPENT {
         return None;
     }
     let work = work_per_sample(f);
+    let before_tail = slots[0].stop.take();
+    slots[0].value = V::constant(left.max(TAIL_WORK));
     slots[0].error = 1.0;
     let mut sample = |u: f64| sample_at(f, slot, start + way * u, work, slots);
     let found = alternating::tail(&mut sample, |sample, zero| {
         adaptive::integrate(&breakpoints(0.0, zero, Fineness::Medium), sample)
     });
     slots[0].error = 0.0;
+    if left < TAIL_WORK {
+        slots[0].value = V::constant(SPENT);
+    }
     // running out of work here is not why there is no value
-    slots[0].stop = None;
+    slots[0].stop = if found.is_some() { None } else { before_tail };
     found
 }
 

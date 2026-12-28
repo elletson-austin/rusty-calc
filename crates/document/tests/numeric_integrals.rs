@@ -393,3 +393,25 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_slow_tail_shows_the_value_it_sums_to() {
+    for (integral, shown) in [
+        ("integrate(sin(t)/(t + sqrt(t)), t, 0, inf)", "≈ 0.6841588848"),
+        ("integrate(cos(t)/ln(t + 2), t, 0, inf)", "≈ 0.3751926878"),
+    ] {
+        assert_eq!(value(integral), shown, "{integral}");
+    }
+}
+
+#[test]
+fn functions_of_every_kind_carry_a_constants_error() {
+    let doc = written(&[ROOTS, "R(s) = [[s*a, 0], [0, 1]]", "F(x, y) = (a*x, y)", "d(B) = det(B)*a"]);
+    for (text, shown) in [
+        ("R(2)", "[[≈ 5.5375, 0], [0, 1]]"),
+        ("F(1, 2)", "vector(≈ 2.7688, 2)"),
+        ("d([[1, 0], [0, 2]])", "≈ 5.5375"),
+    ] {
+        assert_eq!(shows(&doc, text), shown, "{text}");
+    }
+}

@@ -3275,21 +3275,21 @@ fn slow_tails_stop_at_their_limits() {
 #[test]
 fn many_definitions_from_an_uncertain_constant_stay_bounded() {
     let mut lines = vec![
-        "a0 = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)".to_string(),
-        "P0 = (a0, integrate(max(t, -t), t, -1, 2))".to_string(),
-        "A0 = [[a0, 1], [0, a0]]".to_string(),
+        "az = integrate(1/sqrt(max(t - 0.3, 0.3 - t)), t, 0, 1)".to_string(),
+        "Pz = (az, integrate(max(t, -t), t, -1, 2))".to_string(),
+        "Az = [[az, 1], [0, az]]".to_string(),
     ];
     let letter = |i: usize| char::from(b'a' + u8::try_from(i).expect("under 26"));
     for i in 0..25 {
         let (c, before) = (letter(i), if i == 0 { "0".to_string() } else { letter(i - 1).to_string() });
-        let constant = if i == 0 { "a0".to_string() } else { format!("k{before}") };
+        let constant = if i == 0 { "az".to_string() } else { format!("k{before}") };
         lines.push(format!("k{c} = {constant}*1.01 + 1"));
-        lines.push(format!("f{c}(x) = x*k{c} + A0[1, 1]"));
-        let point = if i == 0 { "P0".to_string() } else { format!("Q{before}") };
+        lines.push(format!("f{c}(x) = x*k{c} + Az[1, 1]"));
+        let point = if i == 0 { "Pz".to_string() } else { format!("Q{before}") };
         lines.push(format!("Q{c} = {point} + (k{c}, 1)"));
     }
     // a matrix squared over and over: its entries are written out, until that is too large
-    let mut before = "A0".to_string();
+    let mut before = "Az".to_string();
     for i in 0..20 {
         lines.push(format!("B{} = {before}*{before}", letter(i)));
         before = format!("B{}", letter(i));

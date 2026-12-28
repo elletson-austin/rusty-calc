@@ -12,7 +12,7 @@
 //! A variable is never guessed: a formula using a letter that isn't among the variables is
 //! an error, and a slider (a defined constant) is a parameter, never a variable.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::WorkOut;
 use crate::cas::calculus::substitute_all;
@@ -136,8 +136,10 @@ impl WorkOut<'_> {
                 }
             } else {
                 let expr = self.expr(arg)?;
-                let stray: Vec<String> =
-                    free_vars(&expr).into_iter().filter(|v| !variables.contains(v)).collect();
+                let stray: Vec<String> = free_vars(&expr)
+                    .into_iter()
+                    .filter(|v| !variables.contains(v) && !self.defs.may_use(v, &BTreeSet::new()))
+                    .collect();
                 if !stray.is_empty() {
                     return Err(MathError::new(format!(
                         "jacobian is taken in {}, and {expr} also uses {}: name it among the variables, \
