@@ -328,7 +328,7 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
 - [x] (round 35) Left by round 34, Canon: `tan(atan(u))` stays (it is u)
 - [x] (round 35) Left by round 33, Canon: two bases sharing a radical (3 and 12) can give two forms;
       exact trig at π/12
-- [ ] Left by round 35, Canon: `6^x*sqrt(6)/sqrt(2)` and `6^x*sqrt(3)` are two forms of one number;
+- [ ] Left by round 35, Canon: `sqrt(sqrt(24))` and `24^(1/4)` are two forms; `6^x*sqrt(6)/sqrt(2)` and `6^x*sqrt(3)` are two forms of one number;
       `simplify` cancels inside a sum it keeps and loses the hole (`sum((k - 1)/((k - 1)*k*(k + 1)), k,
       1, n)` has no value at k = 1); `sin(2*atan(x))`, `asin(sin(x))`; `cos(x)^3/(1 - sin(x))`
 - [ ] Left by round 35, V2: a positive multiple of a condition's side (`ln(2*x - 4) - x^2/2 + y^2`);

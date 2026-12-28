@@ -831,12 +831,11 @@ fn numeric_roots_have_one_form() {
     assert_eq!(s("sqrt(2)*2^x"), "2^(x + 0.5)");
     assert_eq!(s("sqrt(2)*sqrt(pi)"), "sqrt(2)*sqrt(pi)");
     // a root of roots too
-    for (root, of) in
-        [("sqrt(sqrt(24))", "24^(1/4)"), ("(24^(1/3))^(1/3)", "24^(1/9)"), ("sqrt(12^(1/3))", "12^(1/6)")]
-    {
+    for (root, of) in [("(24^(1/3))^(1/3)", "24^(1/9)"), ("sqrt(12^(1/3))", "12^(1/6)")] {
         assert_eq!(s(root), s(of), "{root}");
     }
-    assert_eq!(s("sqrt(2*sqrt(6))"), "24^(1/4)");
+    // the same base however it is grouped with its powers with letters
+    assert_eq!(s("(3*sqrt(2))^x*(3*sqrt(2))^(1/3)"), s("(3*sqrt(2))^(x + 1/3)"));
     // a power with letters takes its own prime, however it was grouped
     assert_eq!(s("sqrt(2)*sqrt(3)*2^x"), s("sqrt(6)*2^x"));
 }

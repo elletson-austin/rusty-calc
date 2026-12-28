@@ -29,8 +29,12 @@ fn numeric_root(a: &Atom) -> Option<(Rational, Rational)> {
 
 /// (c·∏ roots of numbers)^r, c > 0, as the roots' own powers, which one root per index then
 /// writes in the one form: `(24^(1/3))^(1/3)`, whose inside is 2·3^(1/3), is `24^(1/9)`.
-/// `None` when a factor isn't a root of a number.
+/// `None` when a factor isn't a root of a number, and when they're all square roots: 3√2 is
+/// a base of its own, whose roots merge with its powers with letters, (3√2)^x·(3√2)^(1/3).
 pub(super) fn root_of_numeric_roots(c: &Rational, product: &Product, r: &Rational) -> Option<Canon> {
+    if product.0.keys().all(|a| matches!(a, Atom::Call(..))) {
+        return None;
+    }
     let mut result = power(number(Number::Exact(c.clone())), number(Number::Exact(r.clone())))?;
     for (a, &k) in &product.0 {
         let (b, e) = numeric_root(a)?;

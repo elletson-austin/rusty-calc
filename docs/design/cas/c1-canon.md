@@ -437,8 +437,10 @@ the table's last branch gave csc's value for every other function too (`ln(pi/12
 **One root per index** (`canon/roots.rs`): trial division up to `SQUARE_PART_LIMIT`; a prime
 that also has a power with letters in the exponent goes into that (2^(x + 1/2)). A root of
 such a product is a product of roots too (`root_of_numeric_roots`): (24^(1/3))^(1/3) is
-24^(1/9), where writing 24^(1/3) as 2·3^(1/3) first would have made a second form, and
-`sqrt(2*sqrt(6))` is `24^(1/4)`.
+24^(1/9), where writing 24^(1/3) as 2·3^(1/3) first would have made a second form. Not where
+the roots are all square roots: `sqrt(2*sqrt(6))` stays beside `24^(1/4)`, as before, since
+3√2 is a base of its own whose roots merge with its powers with letters (tried, and
+`powers_of_a_positive_base_ignore_grouping` failed at 20,000 cases).
 
 **Found, left.**
 - A power of a composite number with letters (6^x) still takes only its own root, so

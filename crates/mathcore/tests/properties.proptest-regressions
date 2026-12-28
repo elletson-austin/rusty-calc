@@ -87,3 +87,4 @@ cc 4a97a984b101d2465e8c6e46cc01684d9131627018549322308a815ff6d78948 # shrinks to
 cc 6273a3039c8ca4239b68db68aad077ae40d43283aa57848611d6a0007ac1a3c4 # shrinks to first = "(x - (1)/2)", second = "(x - (-3)/2)", times = true, a = -1, c = -3, half_width = 1
 cc 7a23c0ea062119963f04069af2f737099678dae39e6206e4263236de678a5684 # shrinks to two = (0, 5), picks = [(false, 2, -1, 1, 1), (false, 0, -1, 1, 1)], split = 1, turn = 0
 cc e3cf4ee533a8a92dbdf176a19bb2b6e59b7e9920329db1f4198cc4930b9218b9 # shrinks to two = (5, 0), picks = [(true, 2, 1, 1, 1), (true, 0, 2, 1, 1), (true, 0, -1, 1, 1), (true, 0, 1, 1, -1)], split = 1, turn = 0
+cc bc991355c75773d1d22dc86277fbdfdfd1999b14cc63e9e16a4467bf78a2d980 # shrinks to two = (6, 0), picks = [(true, 2, 0, 1, -1), (true, 2, 0, 1, 2), (true, 3, -1, 3, 2)], split = 1, turn = 0
