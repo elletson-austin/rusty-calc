@@ -221,7 +221,7 @@ pub fn plot_mesh(plot: &Plot, region: Region) -> Option<Mesh> {
         PlotKind::Orbit => orbit_mesh(plot, region),
         PlotKind::Arrows { .. } | PlotKind::Slopes => field_mesh(plot, region),
         // no mesh: the viewport steps and draws them on the GPU (flow.rs)
-        PlotKind::Particles => None,
+        PlotKind::Domain | PlotKind::Particles => None,
         PlotKind::Grid | PlotKind::Morph => matrix_mesh(plot, region),
         PlotKind::Eigen => eigen_mesh(plot, region),
         PlotKind::Equilibria => equilibria_mesh(plot, region),

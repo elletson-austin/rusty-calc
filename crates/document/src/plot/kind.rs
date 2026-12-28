@@ -39,6 +39,9 @@ pub enum PlotKind {
     /// `from 1 steps 30` under a map `x -> cos(x)` (docs/design/maps.md): a dot at (k, x_k)
     /// for each value of the run. In the xy view, and at z = 0 in 3D.
     Orbit,
+    /// `plot colormap` under `w = c^2 + 1`, c a grid in ℂ: each point's cell colored by w
+    /// (maps.md).
+    Domain,
     /// `arrows` under `x' = y, y' = -x`: the system's field F(x, y) as arrows on a grid
     /// (Step 5c), scaled to |F| (the longest one grid space long), or all the same length
     /// when `normed`. In the xy view, and at z = 0 in 3D, where its solutions lie. Also a
@@ -110,6 +113,7 @@ impl PlotKind {
             PlotKind::Solution => "solution",
             // a map's run is its recurrence's solution, and says so: no new reserved word
             PlotKind::Orbit => "solution",
+            PlotKind::Domain => "coloring",
             PlotKind::Arrows { .. } => "arrows",
             PlotKind::Slopes => "slopes",
             PlotKind::Particles => "particles",
@@ -143,6 +147,7 @@ impl PlotKind {
             | PlotKind::Extrema
             // `Plot::orbit` checks each run's own steps
             | PlotKind::Orbit
+            | PlotKind::Domain
             | PlotKind::Equilibria
             | PlotKind::Eigenvectors
             | PlotKind::Separatrices => 0,
@@ -160,6 +165,7 @@ impl PlotKind {
             | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Orbit
+            | PlotKind::Domain
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
             | PlotKind::Particles

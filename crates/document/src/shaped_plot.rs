@@ -165,6 +165,7 @@ impl ShapedDraw {
             | PlotKind::Extrema
             | PlotKind::Solution
             | PlotKind::Orbit
+            | PlotKind::Domain
             | PlotKind::Arrows { .. }
             | PlotKind::Slopes
             | PlotKind::Particles

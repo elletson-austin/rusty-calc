@@ -5,7 +5,7 @@
 //! equation can be shown several ways at once (a surface and a contour).
 
 use mathcore::{
-    ConstrainedSurface, Definitions, Equation, Equilibria, Expr, Hessdet, MAX_SUM_TERMS, MathError,
+    Coloring, ConstrainedSurface, Definitions, Equation, Equilibria, Expr, Hessdet, MAX_SUM_TERMS, MathError,
     Parametric, ParametricSurface, PlaneField, Restriction, Result, Run, Solution, Tag, Tangent, Tuple,
     children, free_vars, is_parametric, parse_equation_with, parse_tuple_with,
 };
@@ -14,6 +14,7 @@ pub use crate::color::{Color, color_from_hex, color_to_hex, rgb};
 use crate::format::format_g;
 use crate::matrix_plot::MatrixDraw;
 mod changes;
+mod coloring;
 mod exact;
 mod kind;
 mod orbit;
@@ -63,6 +64,7 @@ enum Source {
     /// Boxed: the system and where its solution starts.
     Solution(Box<Solution>),
     Orbit(Box<Run>),
+    Coloring(Box<Coloring>),
     /// Boxed: the system, whose field lies in the plane.
     Field(Box<PlaneField>),
     /// Boxed: the flow and its options.
@@ -209,6 +211,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Matrix(_)
@@ -231,6 +234,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -299,6 +303,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -328,6 +333,7 @@ impl Plot {
             | Source::Hessdet(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -384,6 +390,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -407,6 +414,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -450,6 +458,7 @@ impl Plot {
             | Source::ParametricSurface(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Shaped(_)
             | Source::Matrix(_)
@@ -468,6 +477,7 @@ impl Plot {
                 PlotKind::Parametric => "a parametric curve has its t range (for t from a to b)",
                 PlotKind::Solution => "a solution has its range (for t from a to b)",
                 PlotKind::Orbit => "a run has its condition on the map's row: x -> f(x) {…}",
+                PlotKind::Domain => "a coloring is at its grid's points",
                 PlotKind::Arrows { .. } | PlotKind::Slopes => "a field fills the view",
                 PlotKind::Particles => "particles fill the box",
                 PlotKind::Grid | PlotKind::Morph | PlotKind::Eigen => "a matrix moves the whole plane",
@@ -504,6 +514,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -541,6 +552,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -563,6 +575,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -584,6 +597,7 @@ impl Plot {
             | Source::Extrema(_)
             | Source::Solution(_)
             | Source::Orbit(_)
+            | Source::Coloring(_)
             | Source::Field(_)
             | Source::Vector(_)
             | Source::Shaped(_)
@@ -609,6 +623,7 @@ impl Plot {
             Source::Solution(solution) => &solution.system().text,
             // its map's: the row it draws
             Source::Orbit(run) => run.map().text(),
+            Source::Coloring(coloring) => coloring.text(),
             Source::Field(field) => &field.system().text,
             Source::Vector(arrows) => arrows.graph.as_ref().map_or(arrows.field.name(), |graph| &graph.text),
             Source::Shaped(draw) => &draw.name,
@@ -656,6 +671,7 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())
             }
+            PlotKind::Domain => format!("{} plot colormap", self.text()),
             PlotKind::Orbit => {
                 let from = self.orbit_of().expect("a Plot with PlotKind::Orbit has a run").text();
                 format!("{} from {from}", self.text())

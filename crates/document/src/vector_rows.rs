@@ -131,7 +131,17 @@ pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
         )
         | None => false,
     };
-    formula || is_vector_row(doc, row) || is_shaped_row(doc, row)
+    formula || is_vector_row(doc, row) || is_shaped_row(doc, row) || is_colored_row(doc, row)
+}
+
+/// Whether line `row` is a value at a grid's points that works (`w = c^2 + 1`): drawn with
+/// `plot colormap` (maps.md).
+fn is_colored_row(doc: &Document, row: ObjectId) -> bool {
+    doc.line(row).is_some_and(|line| line.indent == 0)
+        && matches!(
+            doc.reading_of(row).map(|reading| &reading.item),
+            Some(Item::Definition(definition)) if doc.resolved().values_at(definition.name()).is_some()
+        )
 }
 
 /// Whether line `row` is the definition of a point, vector or matrix that works: a row that

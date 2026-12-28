@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use document::ObjectId;
 use eframe::egui_wgpu;
-use render::pictures::{Picture, Start};
+use render::pictures::{Paint, Picture, Start};
 
 use crate::viewport::gpu::{Gpu, GpuPicture, PictureFrame, PictureParams};
 
@@ -56,6 +56,8 @@ fn params(picture: &Picture, done: u32, iterations: u32) -> PictureParams {
         iterations,
         first: u32::from(done == 0),
         fixed_start,
+        domain: u32::from(picture.paint == Paint::Values),
+        pad: 0,
     }
 }
 
@@ -257,6 +259,7 @@ mod tests {
             up: across,
             start: Start::Point,
             steps: 200,
+            paint: Paint::Counts,
         };
         assert_eq!(per_frame(&picture(3, 1000)), ITERATIONS_PER_FRAME);
         assert_eq!(per_frame(&picture(500, 1000)), 4);

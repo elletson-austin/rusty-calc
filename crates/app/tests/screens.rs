@@ -2031,3 +2031,34 @@ fn a_real_grids_runs_are_the_bifurcation_diagram() {
         shot(&mut harness, "2d_bifurcation_zoomed", scale);
     }
 }
+
+/// Domain coloring (complex.md, 8d): w = c² + 1 over a square of ℂ, each cell colored by w's
+/// angle and size, with its key and the cursor's value; then zeros and poles of a quotient.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_value_over_a_grid_is_colored_by_angle_and_size() {
+    for scale in SCALES {
+        let mut harness = picture_harness(scale);
+        let file = "c = grid(-2 - 2i, 2 + 2i, 400)\nw = c^2 + 1\n    plot colormap\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(60.0, 50.0)));
+        let picture = shot(&mut harness, "2d_domain_coloring", scale);
+        // the zeros at ±i are black, and the pure red of w = 1 (at c = 0) shows
+        assert!(picture.count([0.0; 3]) > 0, "a zero");
+        assert!(picture.count(render::pictures::domain_color([1.0, 0.0])) > 0, "w = 1");
+        // w = (c² − 1)/(c² + 1): zeros black, poles white
+        let file = "c = grid(-2 - 2i, 2 + 2i, 400)\nw = (c^2 - 1)/(c^2 + 1)\n    plot colormap\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
+        shot(&mut harness, "2d_domain_poles", scale);
+        // overflow (white), and a point with no value (grey)
+        let file = "c = grid(-2 - 2i, 2 + 2i, 41)\nw = exp(100/c)\n    plot colormap\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
+        let edge = shot(&mut harness, "2d_domain_overflow", scale);
+        assert!(edge.count([1.0; 3]) > edge.visible(300.0), "overflow is white");
+        assert!(edge.count(render::pictures::UNDEFINED_COLOR) > 0, "no value at 0");
+    }
+}

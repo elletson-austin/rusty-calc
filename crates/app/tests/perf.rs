@@ -25,7 +25,7 @@ use egui_kittest::Harness;
 use mathcore::{
     Cloud, Definitions, Expr, Method, parse, parse_definition, parse_ode_with, seed_points, wgsl_map,
 };
-use render::pictures::{Picture, Start};
+use render::pictures::{Paint, Picture, Start};
 use rusty_calc::CalcApp;
 use rusty_calc::viewport::{FlowBench, Look, PictureBench, StepParams, method_index, shift_of};
 
@@ -546,7 +546,18 @@ fn a_picture_on_the_gpu() {
         let Expr::Guarded(_, condition) = parse("z {abs(z) <= 10}").unwrap() else { panic!("a condition") };
         let map = wgsl_map(&parse(map).unwrap(), &condition, "z", "c", &[]).unwrap();
         let start = Start::Fixed([0.0; 2]);
-        Picture { id, map, constants: vec![], lo, hi, across, up: across, start, steps: 200 }
+        Picture {
+            id,
+            map,
+            constants: vec![],
+            lo,
+            hi,
+            across,
+            up: across,
+            start,
+            steps: 200,
+            paint: Paint::Counts,
+        }
     };
     println!("\na picture's frame (all points running; then a whole run of 200 steps):");
     println!("{:>24} {:>9} {:>7} {:>10} {:>12}", "map", "points", "rounds", "ms/frame", "ms/200 steps");

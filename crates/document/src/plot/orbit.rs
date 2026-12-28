@@ -41,6 +41,7 @@ impl Plot {
             | Source::Matrix(_)
             | Source::Particles(_)
             | Source::Equilibria(_)
+            | Source::Coloring(_)
             | Source::Space(_) => None,
         }
     }

@@ -38,7 +38,7 @@ use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, free_vars};
 use crate::lang::greek::{greek_name, spell_greek};
 use crate::lang::number::Number;
-use crate::work_out::grid_out::grid_value;
+use crate::work_out::grid_out::{grid_value, values_on_grid};
 
 use crate::lang::tokenizer::{Tok, UNIT_VECTORS, function_names, tokenize_with};
 use crate::work_out::call_out::of_matrices_parameters;
@@ -454,6 +454,9 @@ impl Definitions {
         let params: BTreeSet<String> = def.params.iter().cloned().collect();
         if let Some(grid) = grid_value(&def.body, def.is_function(), self)? {
             return Ok(Resolved::Grid(grid));
+        }
+        if let Some(values) = values_on_grid(&def.body, &def.params, self)? {
+            return Ok(values);
         }
         if let Some(texts) = def.vector_parts() {
             return self.resolve_vector(def, &texts, &params);

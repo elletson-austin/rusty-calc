@@ -208,6 +208,13 @@ pub fn type_caption(doc: &crate::Document, id: crate::ObjectId) -> Option<String
     {
         return Some(grid.caption());
     }
+    // and a value at a grid's points says whose
+    if let Item::Definition(definition) = &reading.item
+        && let Some(points) = doc.resolved().values_at(definition.name())
+    {
+        let (name, points) = (shown_name(definition.name()), shown_name(points));
+        return Some(format!("{name} ∈ {ty} at each of {points}'s points"));
+    }
     Some(match &reading.item {
         Item::Definition(definition) if ty.input().is_empty() => {
             format!("{} ∈ {ty}", shown_name(definition.name()))

@@ -14,7 +14,7 @@ use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use egui_kittest::Harness;
 use mathcore::{Complex, Condition, Ending, Expr, compile_complex, parse, wgsl_map};
-use render::pictures::{Picture, Start, count_color, pictures};
+use render::pictures::{Paint, Picture, Start, count_color, pictures};
 use rusty_calc::CalcApp;
 use rusty_calc::viewport::run_picture_on_gpu;
 
@@ -65,13 +65,25 @@ fn mandelbrot(lo: [f64; 2], hi: [f64; 2], across: u32, up: u32, steps: u32) -> P
         up,
         start: Start::Fixed([0.0; 2]),
         steps,
+        paint: Paint::Counts,
     }
 }
 
 /// z² + c from each point of the grid.
 fn julia(c: [f64; 2], lo: [f64; 2], hi: [f64; 2], across: u32, up: u32, steps: u32) -> Picture {
     let map = text("z^2 + c", "abs(z) <= 2", "p", &["c"]);
-    Picture { id: some_id(1), map, constants: vec![c], lo, hi, across, up, start: Start::Point, steps }
+    Picture {
+        id: some_id(1),
+        map,
+        constants: vec![c],
+        lo,
+        hi,
+        across,
+        up,
+        start: Start::Point,
+        steps,
+        paint: Paint::Counts,
+    }
 }
 
 /// The reference, in f64: (steps taken while |z| ≤ 2, whether it left).
@@ -158,6 +170,7 @@ fn lattice() -> Picture {
         up: 13,
         start: Start::Point,
         steps: 1,
+        paint: Paint::Counts,
     }
 }
 
@@ -507,4 +520,50 @@ fn a_julia_sets_sliders_build_no_shader() {
     assert_ne!(first.constants, second.constants);
     // and the constant is what the GPU reads
     assert_ne!(run_picture_on_gpu(&state, &first), run_picture_on_gpu(&state, &second));
+}
+
+/// A coloring's values on the GPU against the CPU's (rule 2): the line's own picture, each
+/// point's value to f32's rounding, and no value where the CPU has none.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn a_colorings_values_match_the_cpus() {
+    let (_harness, state) = harness(1.0);
+    for formula in ["c^2 + 1", "(c - 1)/(c^2 + a)", "exp(1/c)", "sqrt(c)*ln(c)", "sin(c)^3 - i", "abs(c)"] {
+        let doc = [
+            "a = 0.5 + 0.25i",
+            "c = grid(-2 - 2i, 2 + 2i, 101)",
+            &format!("w = {formula}"),
+            "    plot colormap",
+        ]
+        .iter()
+        .fold(Document::default(), |doc, line| {
+            let text = line.trim_start();
+            actions::insert_line(&doc, usize::MAX, u8::from(text.len() < line.len()), text).doc
+        });
+        let [picture] = &pictures(&doc)[..] else { panic!("{formula}: one picture") };
+        let coloring = doc.visible_plots().find_map(|(_, p)| p.coloring_of()).expect("a coloring");
+        let cells = run_picture_on_gpu(&state, picture);
+        let mut apart = Vec::new();
+        for j in 0..picture.up {
+            for i in 0..picture.across {
+                let [re, im, ..] = cells[(j * picture.across + i) as usize];
+                let point = picture.point(i, j);
+                let want = coloring.at(point);
+                let got = [f64::from(re), f64::from(im)];
+                let same = if want.iter().any(|v| v.is_nan()) {
+                    got.iter().any(|v| v.is_nan())
+                } else if want[0].hypot(want[1]) > 1e30 {
+                    // past f32: white or grey, never a color of a finite value
+                    got.iter().any(|v| !v.is_finite() || v.abs() > 1e30)
+                } else {
+                    let size = want[0].hypot(want[1]);
+                    (got[0] - want[0]).hypot(got[1] - want[1]) <= 2e-3 * (1.0 + size)
+                };
+                if !same {
+                    apart.push((point, got, want));
+                }
+            }
+        }
+        assert!(apart.is_empty(), "{formula}: {} apart, {:?}", apart.len(), &apart[..apart.len().min(5)]);
+    }
 }

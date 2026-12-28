@@ -164,7 +164,8 @@ in `stress.rs`; lines round-trip through a file; `->` changes the reading of no 
 
 1. **`complex z^2 + 1` loses its keyword** (2026-12-25; it was values.md's decision 16). A grid
    gives the same picture without one: `c = grid(…)`, `w = c^2 + 1`, and `plot colormap` under it
-   colors each point by w's angle and size. The points are the user's there too.
+   colors each point by w's angle and size. The points are the user's there too. *Built
+   (2026-12-27): `complex.md`, "As built: 8d".*
 2. **The picture is drawn in the xy view**, Re along x and Im along y, so curves can be drawn over
    it; not in a view mode of its own (complex.md's 8d). Taken as recommended for round 31: the
    user hasn't said.

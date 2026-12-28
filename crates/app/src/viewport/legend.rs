@@ -79,7 +79,7 @@ impl PreparedPicture {
                 .bar
                 .marks
                 .iter()
-                .map(|&(at, count)| (at as f32, text(count.to_string(), HEADER_COLOR)))
+                .map(|(at, words)| (*at as f32, text(words.clone(), HEADER_COLOR)))
                 .collect(),
             inside: text(picture.bar.inside_label.clone(), HEADER_COLOR),
             at: picture.at.clone().map(|at| text(at, VALUE_COLOR)),

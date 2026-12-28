@@ -2,9 +2,9 @@
 //! checked as a new plot is. Moved out of plot.rs to keep it under the length cap (R3f).
 
 use mathcore::{
-    Definitions, Hessdet, MathError, ParametricSurface, PlaneField, Result, Run, Solution, Tangent,
-    parse_equation_with, parse_hessdet_with, parse_map_with, parse_run_with, parse_solution_with,
-    parse_tangent_with, plane_field, system_of, vector_field,
+    Coloring, Definitions, Hessdet, MathError, ParametricSurface, PlaneField, Result, Run, Solution, Tangent,
+    coloring_of, parse_equation_with, parse_hessdet_with, parse_map_with, parse_run_with,
+    parse_solution_with, parse_tangent_with, plane_field, system_of, vector_field,
 };
 
 use super::{Plot, PlotKind, Source};
@@ -39,6 +39,7 @@ impl Plot {
                 | PlotKind::Extrema
                 | PlotKind::Solution
                 | PlotKind::Orbit
+                | PlotKind::Domain
                 | PlotKind::Arrows { .. }
                 | PlotKind::Slopes
                 | PlotKind::Particles
@@ -78,6 +79,7 @@ impl Plot {
                 | PlotKind::Extrema
                 | PlotKind::Solution
                 | PlotKind::Orbit
+                | PlotKind::Domain
                 | PlotKind::Arrows { .. }
                 | PlotKind::Slopes
                 | PlotKind::Particles
@@ -122,6 +124,16 @@ impl Plot {
                     kind.name()
                 )));
             }
+            Source::Coloring(coloring) if kind == PlotKind::Domain => {
+                Plot::coloring(Coloring::clone(coloring), self.color)?
+            }
+            Source::Coloring(coloring) => {
+                return Err(MathError::new(format!(
+                    "'{}' is a coloring; it can't be drawn as a {}",
+                    coloring.text(),
+                    kind.name()
+                )));
+            }
             // `Plot::field` refuses kinds other than arrows and slopes
             Source::Field(field) => Plot::field(PlaneField::clone(field), self.color, kind)?,
             Source::Vector(arrows) => match kind {
@@ -137,6 +149,7 @@ impl Plot {
                 | PlotKind::Extrema
                 | PlotKind::Solution
                 | PlotKind::Orbit
+                | PlotKind::Domain
                 | PlotKind::Slopes
                 | PlotKind::Particles
                 | PlotKind::Arrow
@@ -247,6 +260,13 @@ impl Plot {
             PlotKind::Orbit => {
                 let from = self.orbit_of().expect("a Plot with PlotKind::Orbit has a run").text();
                 Plot::orbit(parse_run_with(&parse_map_with(text, defs)?, from, defs)?, self.color)?
+            }
+            // a new value over its grid
+            PlotKind::Domain => {
+                let coloring = coloring_of(text, defs).ok_or_else(|| {
+                    MathError::new("a coloring draws a value at a grid's points: w = c^2 + 1")
+                })??;
+                Plot::coloring(coloring, self.color)?
             }
             // another graph's ∇f
             PlotKind::Arrows { normed } if self.gradient_of().is_some() => {

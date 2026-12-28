@@ -96,6 +96,11 @@ impl Subplot {
     /// `candidates` for the row `formula`: a complex map starts at 0, and over a grid draws
     /// its picture; a real map over a grid draws its diagram (maps.md).
     pub(crate) fn candidates_for(self, formula: &str, defs: &Definitions) -> &'static [&'static str] {
+        // a value at each point of a grid: `w = c^2 + 1` is colored
+        let name = formula.split_once('=').map(|(name, _)| name.trim());
+        if self == Subplot::Plot && name.is_some_and(|name| defs.values_at(name).is_some()) {
+            return &["plot colormap"];
+        }
         let map = (self == Subplot::From && mathcore::is_map(formula))
             .then(|| mathcore::parse_map_with(formula, defs).ok())
             .flatten();

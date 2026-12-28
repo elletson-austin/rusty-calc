@@ -240,3 +240,52 @@ fn a_diagram_refuses_what_it_cant_draw() {
         "that's 3100000 dots (the most is 1000000): skip more steps, or fewer points"
     );
 }
+
+// ---- a value at every point of a grid, to color (maps/coloring.rs) ----
+
+fn coloring(lines: &[&str], name: &str) -> mathcore::Coloring {
+    mathcore::coloring_of(name, &defs(lines)).expect("a value over a grid").expect("it colors")
+}
+
+#[test]
+fn a_formula_of_a_grids_points_is_a_value_at_each() {
+    let w = coloring(&["c = grid(-2 - 2i, 2 + 2i, 400)", "w = c^2 + 1"], "w");
+    assert_eq!((w.points(), w.text(), w.grid().count()), ("c", "w = c^2 + 1", 160_000));
+    assert_eq!(w.at([1.0, 1.0]), [1.0, 2.0]);
+    assert_eq!(w.at([0.0, 1.0]), [0.0, 0.0]); // a zero
+    // a pole has no finite value; far past f32 it's still a number here
+    let pole = coloring(&["c = grid(-i, 1, 3)", "w = 1/c"], "w");
+    assert!(!pole.at([0.0, 0.0])[0].is_finite());
+    let big = coloring(&["c = grid(-i, 1, 3)", "w = exp(100c)"], "w");
+    assert!(big.at([1.0, 0.0])[0] > 1e40);
+    // built from another value, a function and constants
+    let lines = ["a = 2", "f(q) = q^2", "c = grid(-i, 1, 3)", "u = f(c) + a", "w = u*i"];
+    assert_eq!(coloring(&lines, "w").at([3.0, 0.0]), [0.0, 11.0]);
+    // the GPU's text reads a constant from the buffer, so a slider builds no shader
+    let w = coloring(&["a = 2", "c = grid(-i, 1, 3)", "w = a*c"], "w");
+    assert_eq!(w.shader().expect("a shader").constants, [[2.0, 0.0]]);
+    let other = coloring(&["a = 5", "c = grid(-i, 1, 3)", "w = a*c"], "w");
+    assert_eq!(w.shader().unwrap().wgsl, other.shader().unwrap().wgsl);
+    // one the GPU can't run says so, and still has its values here
+    let lacking = coloring(&["c = grid(-i, 1, 3)", "w = erf(c)"], "w");
+    assert!(lacking.shader().is_err() && lacking.at([1.0, 0.0])[0] > 0.8);
+}
+
+#[test]
+fn what_is_no_value_over_a_grid() {
+    let read = |lines: &[&str]| {
+        let read: Vec<Definition> =
+            lines.iter().map(|l| parse_definition(l).expect("a definition")).collect();
+        Definitions::new(&read).map_err(|e| e.to_string())
+    };
+    // a real grid has no coloring: its name is still no number
+    let why = read(&["r = grid(0, 1, 5)", "w = r^2"]).expect_err("refused");
+    assert_eq!(why, "In w: r is 5 points, not a number (at position 0)");
+    let why = read(&["c = grid(0, i, 5)", "d = grid(0, i, 7)", "w = c + d"]).expect_err("refused");
+    assert_eq!(why, "In w: which points go together? a value's formula takes one grid");
+    let why = read(&["c = grid(0, i, 5)", "w = c + x"]).expect_err("refused");
+    assert_eq!(why, "In w: a value at c's points can't use variables (x)");
+    // a number is no coloring
+    assert!(mathcore::coloring_of("a", &defs(&["a = 2", "c = grid(0, i, 5)"])).is_none());
+    assert!(mathcore::coloring_of("c", &defs(&["c = grid(0, i, 5)"])).is_none());
+}

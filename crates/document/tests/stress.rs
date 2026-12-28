@@ -285,3 +285,29 @@ fn hostile_diagrams_answer_on_a_small_stack() {
     assert!(errors(9), "too slow to draw");
     assert!(matches!(&readings.lines()[11].item, Item::Plot(_)));
 }
+
+/// Values over grids (maps.md): deep and long formulas of the points, chains of values built
+/// from each other, and many colorings.
+#[test]
+fn hostile_colorings_answer_on_a_small_stack() {
+    let mut lines = vec![
+        Line::new(0, "c = grid(-2 - 2i, 2 + 2i, 1000)", RED),
+        Line::new(0, format!("u = {}c{}", "sin(".repeat(300), ")".repeat(300)), RED),
+        Line::new(1, "plot colormap", RED),
+        Line::new(0, format!("v = {}c", "c*".repeat(3000)), RED),
+        Line::new(1, "plot colormap", RED),
+        Line::new(0, "a_b = c", RED),
+        Line::new(0, "k = c^2", RED),
+    ];
+    // each value built from the one before, written out: bounded by depth and size
+    let names: Vec<String> = ('d'..='s').map(|c| format!("z{c}")).collect();
+    let mut before = "k".to_string();
+    for name in &names {
+        lines.push(Line::new(0, format!("{name} = {before}*{before} + c"), RED));
+        lines.push(Line::new(1, "plot colormap", RED));
+        before = name.clone();
+    }
+    lines.extend((0..200).flat_map(|_| [Line::new(0, "c^2 + 1", RED), Line::new(1, "plot colormap", RED)]));
+    let readings = on_small_stack(60, move || read(&lines));
+    assert_eq!(readings.lines().len(), 7 + 2 * names.len() + 400);
+}

@@ -65,7 +65,7 @@ at all to the real plots: same speed, same results.
 - [x] **8b. Generic evaluation** (`Scalar`, `eval_complex`), with a timing check that real
       plots are no slower, and every existing test unchanged.
 - [x] **8c. `i` in the parser**, refused by the real compiler; `show` prints complex values.
-- [ ] **8d. Complex plots**: domain coloring of a function over a grid
+- [x] **8d. Complex plots** (as built below): domain coloring of a function over a grid
       (`w = c^2 + 1`, `plot colormap`), in the xy view (no view mode of its own and no
       `complex` keyword: `maps.md`, "Decided since, and open"), readout (z, f(z), |f|, arg),
       save/load and the round-trip property.
@@ -148,3 +148,27 @@ slider or by typing, is never refused: the lines that need a real number say so.
   (milliseconds): Canon multiplies out numbers of up to `MAX_BITS`. Bounded, not fast.
 - A row that is only a complex value (`c^2`) says it needs a real number; `show` answers it.
 - No `re`, `im`, `arg` or `conj` functions (not asked for).
+
+## As built: 8d, domain coloring (2026-12-27)
+
+**What works.** `c = grid(-2 - 2i, 2 + 2i, 400)`, `w = c^2 + 1`, and `plot colormap` under it
+(the "+" offers it) color each point's cell by w's angle (hue: red at 0, green at 2π/3, blue at
+−2π/3, cyan at π) and size (lightness: black at 0, the pure hue at |w| = 1, white toward ∞). Grey
+is "no value here": a point exactly on a division's pole (`1/c` at 0; its neighbours are
+white, and the readout says it has no value), or an overflow that became
+inf − inf. An infinity alone is white. The legend has the hue bar and, at the cursor,
+`c = 1 + 1i: w = 1 + 2i, |w| = 2.23607, arg = 1.10715`. It's drawn in the xy view.
+
+**Where it is.** mathcore `maps/coloring.rs` (`Coloring`, `coloring_of`),
+`work_out/grid_out.rs` (`values_on_grid`: a formula of a grid's points is `Resolved::OnGrid`).
+document `plot/coloring.rs`, `reading/coloring.rs` (`PlotKind::Domain`). render `pictures.rs`
+(`Paint::Values`, `domain_color`, the CPU reference), `legend.rs`. app `shaders.wgsl`
+(`domain_color`): it is the pictures path with a map of one step.
+
+**Choices.**
+- Only a formula over one grid in ℂ is a value at each point; over a grid in ℝ the name is
+  refused as before. A value can be built from another, from functions and constants.
+- Constants are read from the buffer, so a slider builds no new shader.
+- A formula the GPU lacks (`erf`) keeps its line, with a warning, and draws nothing.
+- `plot colormap` is the only style; others say so.
+- The GPU is f32: far past 1e38 a point is white or grey where the CPU still has a number.

@@ -6536,3 +6536,28 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// A value over a grid is its formula at each point, with constants written out.
+    #[test]
+    fn a_value_over_a_grid_is_the_formula_at_each_point(
+        a in -3i32..4, b in -3i32..4, x in -2.0..2.0f64, y in -2.0..2.0f64,
+    ) {
+        let lines = [
+            format!("a = {a}"),
+            "c = grid(-2 - 2i, 2 + 2i, 9)".to_string(),
+            format!("u = c^2 + a*c + {b}"),
+            "w = u/(c - 3) + exp(u)".to_string(),
+        ];
+        let read: Vec<_> = lines.iter().map(|l| mathcore::parse_definition(l).unwrap()).collect();
+        let defs = mathcore::Definitions::new(&read).unwrap();
+        let coloring = mathcore::coloring_of("w", &defs).unwrap().unwrap();
+        let [re, im] = coloring.at([x, y]);
+        let z = mathcore::Complex { re: x, im: y };
+        let real = |v: i32| mathcore::Complex { re: f64::from(v), im: 0.0 };
+        let u = z * z + real(a) * z + real(b);
+        let written = mathcore::compile_complex(&parse("q/(z - 3) + exp(q)").unwrap(), &["q", "z"]).unwrap();
+        let want = written.eval(&[u, z]);
+        prop_assert!((re - want.re).hypot(im - want.im) <= 1e-9 * (1.0 + want.re.hypot(want.im)));
+    }
+}

@@ -292,6 +292,7 @@ struct Picture {
     iterations: u32,
     first: u32,
     fixed_start: u32,
+    domain: u32,
 };
 
 @group(1) @binding(3) var<uniform> picture: Picture;
@@ -316,11 +317,39 @@ fn vs_cells(@builtin(vertex_index) vertex: u32) -> CellsOut {
     return CellsOut(frame.view_proj * vec4<f32>(world, 0.0, 1.0), cell);
 }
 
+// Domain coloring, the rule of render::pictures::domain_color: the hue is the value's angle,
+// the lightness its size (black at 0, white toward infinity), grey where there's no value.
+// NaN and infinity are read off the bits, which no compiler folds away.
+fn domain_color(w: vec2<f32>) -> vec3<f32> {
+    let bits = bitcast<vec2<u32>>(w) & vec2<u32>(0x7fffffffu);
+    if (any(bits > vec2<u32>(0x7f800000u))) {
+        return vec3<f32>(0.5);
+    }
+    if (any(bits == vec2<u32>(0x7f800000u))) {
+        return vec3<f32>(1.0);
+    }
+    let big = max(abs(w.x), abs(w.y));
+    if (big == 0.0) {
+        return vec3<f32>(0.0);
+    }
+    // scaled so the squares don't overflow
+    let root = sqrt(big) * sqrt(length(w / big));
+    let light = root / (1.0 + root);
+    let turn = fract(atan2(w.y, w.x) / 6.2831853) * 6.0;
+    let k = (vec3<f32>(turn) + vec3<f32>(0.0, 4.0, 2.0)) % vec3<f32>(6.0);
+    let pure = clamp(abs(k - vec3<f32>(3.0)) - vec3<f32>(1.0), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<f32>(light) + (1.0 - abs(2.0 * light - 1.0)) * (pure - vec3<f32>(0.5));
+}
+
 @fragment
 fn fs_cells(in: CellsOut) -> @location(0) vec4<f32> {
     let i = min(u32(max(in.cell.x, 0.0)), picture.across - 1u);
     let j = min(u32(max(in.cell.y, 0.0)), picture.up - 1u);
     let state = cell_states[j * picture.across + i];
+    if (picture.domain != 0u) {
+        // one step: the state holds the value
+        return vec4<f32>(domain_color(state.xy), 1.0);
+    }
     if (state.w == 0.0) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0); // the run still goes on
     }

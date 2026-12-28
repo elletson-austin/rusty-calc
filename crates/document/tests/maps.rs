@@ -155,3 +155,36 @@ fn the_plus_offers_a_diagram_under_a_map_over_a_real_grid() {
     let id = added.value.expect("a line");
     assert_eq!(added.doc.line(id).expect("it").text, "from 0.5 steps 1000 skip 500");
 }
+
+const COLORED: [&str; 3] = ["c = grid(-2 - 2i, 2 + 2i, 400)", "w = c^2 + 1", "    plot colormap"];
+
+#[test]
+fn a_value_over_a_grid_is_colored_by_its_line() {
+    assert_eq!(said(&COLORED)[2], "coloring w = c^2 + 1 plot colormap");
+    let doc = typed(&COLORED);
+    let script = to_script(&doc);
+    let loaded = load_script(&Document::default(), &script).doc;
+    assert_eq!(to_script(&loaded), script);
+    assert_eq!(loaded.plots().count(), 1);
+    // other styles say what draws it
+    assert_eq!(
+        said(&[COLORED[0], COLORED[1], "    contour"])[2],
+        "error: w is a value at each of c's points: it draws as plot colormap, not contour"
+    );
+    // a value the GPU can't run keeps its line, with a warning
+    let said = said(&[COLORED[0], "w = erf(c)", "    plot colormap"]);
+    assert!(said[2].starts_with("warning: no picture: "), "{}", said[2]);
+    // a real grid gives no value to color
+    let real = self::said(&["r = grid(0, 1, 5)", "w = r^2", "    plot colormap"]);
+    assert_eq!(real[1], "error: r is 5 points, not a number (at position 0)");
+}
+
+#[test]
+fn the_plus_offers_colormap_for_a_value_over_a_grid() {
+    let doc = typed(&COLORED[..2]);
+    let row = doc.entries()[1].id;
+    assert_eq!(actions::subplot_choices(&doc, row), [actions::Subplot::Plot]);
+    let added = actions::add_subplot(&doc, row, actions::Subplot::Plot, [(-10.0, 10.0); 3]);
+    let id = added.value.expect("a line");
+    assert_eq!(added.doc.line(id).expect("it").text, "plot colormap");
+}

@@ -12,12 +12,12 @@
 //! The formula is the plot's label as text. Typesetting it (decision 3) is the app's seam:
 //! it paints `LegendRow::formula`, and can hand the same text to the `typeset` crate.
 
-use document::{Color, MAX_PLOT_COST, Plane, Plot, PlotKind};
-use mathcore::{Axis, Ending};
+use document::{Color, MAX_PLOT_COST, Plane, Plot, PlotKind, format_g};
+use mathcore::{Axis, Coloring, Ending};
 
 use crate::meshes::curve_axis_in_plane;
 use crate::meshes::orbit::complex_text;
-use crate::pictures::{PictureBar, picture_bar};
+use crate::pictures::{PictureBar, domain_bar, picture_bar};
 use crate::readout::{PlanePoint, fixed, reading_at, round_to};
 
 /// A row's value when the plot has none at the cursor (an equation, or undefined there).
@@ -125,6 +125,9 @@ pub fn legend<'a>(
 /// The bar of a map's picture, which only the xy view draws, and what the cursor's point
 /// does, worked out here on the CPU. Never "in the set": no number of steps proves that.
 fn picture_of(plot: &Plot, plane: Plane, cursor: Option<[f64; 2]>) -> Option<LegendPicture> {
+    if let Some(coloring) = plot.coloring_of() {
+        return values_of(coloring, plane, cursor);
+    }
     let run = plot.orbit_of()?;
     let picture = run.picture()?;
     if !matches!(plane, Plane::Xy) || picture.shader().is_err() || !picture.grid().resolvable() {
@@ -149,6 +152,32 @@ fn picture_of(plot: &Plot, plane: Plane, cursor: Option<[f64; 2]>) -> Option<Leg
     Some(LegendPicture { bar: picture_bar(steps), at })
 }
 
+/// The key of a domain coloring, and at the cursor's cell its point and value:
+/// `c = 1 + 1i: w = 1 + 2i, |w| = 2.23607, arg = 1.10715`.
+fn values_of(coloring: &Coloring, plane: Plane, cursor: Option<[f64; 2]>) -> Option<LegendPicture> {
+    if !matches!(plane, Plane::Xy) || coloring.shader().is_err() || !coloring.grid().resolvable() {
+        return None;
+    }
+    let at = cursor.and_then(|cursor| {
+        let grid = coloring.grid();
+        let (i, j) = grid.cell(cursor)?;
+        let point = grid.point(i, j);
+        let written = format!("{} = {}", coloring.points(), complex_text(point));
+        let [re, im] = coloring.at(point);
+        let name = coloring.name();
+        if !(re.is_finite() && im.is_finite()) {
+            return Some(format!("{written}: {name} has no value"));
+        }
+        Some(format!(
+            "{written}: {name} = {}, |{name}| = {}, arg = {}",
+            complex_text([re, im]),
+            format_g(re.hypot(im), 6),
+            format_g(im.atan2(re), 6)
+        ))
+    });
+    Some(LegendPicture { bar: domain_bar(), at })
+}
+
 /// Whether the plot's reading at the cursor depends on the cursor's vertical coordinate.
 fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
     match plot.kind() {
@@ -165,6 +194,7 @@ fn depends_on_v(plot: &Plot, plane: Plane, v_axis: Axis) -> bool {
         | PlotKind::Extrema
         | PlotKind::Solution
         | PlotKind::Orbit
+        | PlotKind::Domain
         | PlotKind::Particles
         | PlotKind::Grid
         | PlotKind::Morph

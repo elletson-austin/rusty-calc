@@ -191,6 +191,15 @@ pub(crate) enum Resolved {
     },
     /// Points, `c = grid(a, b, n)` (docs/design/maps.md).
     Grid(PointGrid),
+    /// A value at every point of a grid in ℂ, `w = c^2 + 1` (maps.md): the grid's name,
+    /// the body in it (and with constants left as names, for the GPU's text), and the body
+    /// as typed. `plot colormap` under it colors the points (`maps/coloring.rs`).
+    OnGrid {
+        points: String,
+        body: Expr,
+        naming_constants: Expr,
+        text: String,
+    },
 }
 
 /// What a parameter of a function of matrices (`Resolved::OfMatrices`) takes.
@@ -233,6 +242,8 @@ impl Resolved {
             } else {
                 NumberSet::Reals
             })),
+            // one of its values
+            Resolved::OnGrid { .. } => Type::value(Space::REAL.over(NumberSet::Complexes)),
             Resolved::Matrix { matrix, inputs } => matrix.ty(inputs.len()),
             Resolved::MatrixFunction { params, matrix } => {
                 Type::map(Space::reals(params.len()), matrix.ty(0).output())
@@ -302,7 +313,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -325,7 +337,10 @@ impl Definitions {
                 self.constants.insert(name.to_string());
                 self.matrices.insert(name.to_string(), (matrix.row_count(), matrix.column_count()));
             }
-            Resolved::Constant(_) | Resolved::ComplexConstant { .. } | Resolved::Grid(_) => {
+            Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => {
                 self.constants.insert(name.to_string());
             }
             Resolved::Function { .. } | Resolved::MatrixFunction { .. } | Resolved::OfMatrices { .. } => {
@@ -372,7 +387,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -389,7 +405,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -423,7 +440,8 @@ impl Definitions {
             | Resolved::Shaped(_)
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -440,7 +458,8 @@ impl Definitions {
                 | Resolved::Shaped(_)
                 | Resolved::MatrixFunction { .. }
                 | Resolved::OfMatrices { .. }
-                | Resolved::Grid(_),
+                | Resolved::Grid(_)
+                | Resolved::OnGrid { .. },
             )
             | None => &[],
         }
@@ -458,7 +477,8 @@ impl Definitions {
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -474,7 +494,8 @@ impl Definitions {
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -489,7 +510,8 @@ impl Definitions {
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -512,7 +534,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -574,8 +597,34 @@ impl Definitions {
             | Resolved::Shaped(_)
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
-            | Resolved::OfMatrices { .. } => None,
+            | Resolved::OfMatrices { .. }
+            | Resolved::OnGrid { .. } => None,
         }
+    }
+
+    /// The grid `name`'s values are at, and its body in that grid's name: as worked out,
+    /// with constants left as names, and as typed. `None` if it isn't such a value.
+    pub(crate) fn on_grid(&self, name: &str) -> Option<(&str, &Expr, &Expr, &str)> {
+        match self.resolved.get(name)? {
+            Resolved::OnGrid { points, body, naming_constants, text } => {
+                Some((points, body, naming_constants, text))
+            }
+            Resolved::Constant(_)
+            | Resolved::ComplexConstant { .. }
+            | Resolved::Function { .. }
+            | Resolved::Vector { .. }
+            | Resolved::Shaped(_)
+            | Resolved::Matrix { .. }
+            | Resolved::MatrixFunction { .. }
+            | Resolved::OfMatrices { .. }
+            | Resolved::Grid(_) => None,
+        }
+    }
+
+    /// The names of the grids' points that `name` is a value at each of, if it is one.
+    #[must_use]
+    pub fn values_at(&self, name: &str) -> Option<&str> {
+        self.on_grid(name).map(|(points, ..)| points)
     }
 
     /// A constant as it's written into a formula: its number, or a + b·i.
@@ -599,7 +648,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -615,7 +665,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 
@@ -631,7 +682,8 @@ impl Definitions {
             | Resolved::Matrix { .. }
             | Resolved::MatrixFunction { .. }
             | Resolved::OfMatrices { .. }
-            | Resolved::Grid(_) => None,
+            | Resolved::Grid(_)
+            | Resolved::OnGrid { .. } => None,
         }
     }
 

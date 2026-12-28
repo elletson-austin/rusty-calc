@@ -13,6 +13,7 @@ struct Picture {
     iterations: u32,     // rounds of the loop this frame
     first: u32,          // 1: the run starts over
     fixed_start: u32,    // 0: a run starts at its grid point
+    domain: u32,         // 1: drawn by the value's angle and size (shaders.wgsl reads it)
 };
 
 @group(0) @binding(0) var<uniform> picture: Picture;

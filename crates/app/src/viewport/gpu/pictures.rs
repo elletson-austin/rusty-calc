@@ -28,6 +28,10 @@ pub struct PictureParams {
     pub first: u32,
     /// 1: every run starts at `start`; 0: at its grid point.
     pub fixed_start: u32,
+    /// 1: a cell is colored by its value's angle and size (domain coloring); 0: by its count.
+    pub domain: u32,
+    /// The uniform's size is a multiple of 8.
+    pub pad: u32,
 }
 
 /// What every picture shares.

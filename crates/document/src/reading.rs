@@ -27,6 +27,7 @@ use mathcore::{
 
 mod answered;
 mod blocks;
+mod coloring;
 mod maps;
 mod nested;
 mod style;
@@ -160,6 +161,9 @@ pub(crate) fn draw(
 ) -> Result<Plot, MathError> {
     if is_map(formula) {
         return maps::draw(formula, style, defs, color);
+    }
+    if let Some(found) = mathcore::coloring_of(formula, defs) {
+        return coloring::draw(found?, formula, style, color);
     }
     // the style against the value's type, a plain `plot` as its default (R3c)
     let ty = crate::styles::type_of(formula, defs);
@@ -479,6 +483,8 @@ fn read_indented(
         Shape::Row { formula, style } => (formula.as_str(), Some(style)),
         // a vector field is drawn by name (Step 9a)
         Shape::Definition(d) if defs.vectors().contains_key(d.name()) => (d.name(), None),
+        // and a value at every point of a grid (maps.md)
+        Shape::Definition(d) if defs.values_at(d.name()).is_some() => (d.name(), None),
         // so is a point or a vector (Step 9c), and a matrix (Step 9e)
         Shape::Definition(d) if defs.shaped(d.name()).is_some() || defs.matrix(d.name()).is_some() => {
             (d.name(), None)
@@ -523,14 +529,17 @@ fn read_indented(
         (None, Shape::Definition(d)) => (defs.type_of(d.name()), d.name().to_string(), Some(n)),
         (None, _) => (crate::styles::type_of(row_formula, defs), format!("line {n}"), None),
     };
-    if let Some(ty) = ty
+    // values over a grid have their own check (`coloring::draw`): their type is one value's
+    let colored = defs.values_at(formula.trim()).is_some();
+    if !colored
+        && let Some(ty) = ty
         && let Err(message) = crate::styles::check(style, &ty, &who, line)
     {
         return error(message);
     }
     match draw(formula, style, defs, color) {
         Ok(plot) => {
-            let warning = warning.or_else(|| maps::warning(&plot));
+            let warning = warning.or_else(|| maps::warning(&plot)).or_else(|| coloring::warning(&plot));
             (Item::Plot(Box::new(plot)), warning)
         }
         Err(e) => error(explain(e, formula)),

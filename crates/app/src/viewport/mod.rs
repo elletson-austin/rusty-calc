@@ -411,6 +411,7 @@ impl Viewport {
                 let drawn = doc.visible_plots().filter(|(id, plot)| {
                     matches!(plot.kind(), document::PlotKind::Particles)
                         || plot.orbit_of().is_some_and(|run| run.picture().is_some())
+                        || plot.coloring_of().is_some()
                         || cache
                             .entry(render::Key::Plot(*id))
                             .is_some_and(|e| e.mesh.is_some() || !e.labels.is_empty())

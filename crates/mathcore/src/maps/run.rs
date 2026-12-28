@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::definitions::grid::PointGrid;
 use crate::definitions::set::{Constants, Definitions, Resolved, constant};
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::free_vars;
+use crate::lang::expr::{Condition, Expr, free_vars};
 use crate::maps::diagram::Diagram;
 use crate::maps::map::{
     Code, ComplexRule, Map, RealRule, WHICH_POINTS, check_order, compile_real, compile_rule, has_i, names_in,
@@ -378,7 +378,8 @@ fn start_in(text: &str, defs: &Definitions) -> Result<(Complex, bool)> {
         | Resolved::Matrix { .. }
         | Resolved::MatrixFunction { .. }
         | Resolved::OfMatrices { .. }
-        | Resolved::Grid(_) => unreachable!("a constant is a number"),
+        | Resolved::Grid(_)
+        | Resolved::OnGrid { .. } => unreachable!("a constant is a number"),
     }
 }
 
@@ -421,8 +422,8 @@ fn picture(
     Ok(Kind::Picture(Box::new(MapPicture { name: name.to_string(), grid, start, steps, rule, shader })))
 }
 
-/// The GPU's text. Constants stay names in it, so a slider's new value is a write to a
-/// buffer, not a new shader (gpu-compute.md, G4).
+/// The GPU's text of a map's picture. Constants stay names in it, so a slider's new value is
+/// a write to a buffer, not a new shader (gpu-compute.md, G4).
 fn shader(map: &Map, point: &str, defs: &Definitions) -> Result<MapShader> {
     let var = map.var();
     let params = [var.to_string(), point.to_string()];
@@ -430,10 +431,21 @@ fn shader(map: &Map, point: &str, defs: &Definitions) -> Result<MapShader> {
     // as the values read where the names don't (an `expand` of symbols can grow too large)
     let (body, conditions) = read_parts(rule, braces, defs, &params, Constants::Names)
         .unwrap_or_else(|_| (map.body().clone(), Some(map.conditions().to_vec())));
-    let conditions = conditions.unwrap_or_default();
+    gpu_text(&body, &conditions.unwrap_or_default(), var, point, defs)
+}
+
+/// mathcore's WGSL for `body` and `conditions` in the variable and the grid's point, with the
+/// values of the constants it names.
+pub(crate) fn gpu_text(
+    body: &Expr,
+    conditions: &[Condition],
+    var: &str,
+    point: &str,
+    defs: &Definitions,
+) -> Result<MapShader> {
     let mut values = BTreeMap::new();
-    for name in names_in(&body, &conditions) {
-        if params.contains(&name) {
+    for name in names_in(body, conditions) {
+        if name == var || name == point {
             continue;
         }
         let value = match (defs.complex_value(&name), defs.value(&name)) {
@@ -444,6 +456,6 @@ fn shader(map: &Map, point: &str, defs: &Definitions) -> Result<MapShader> {
         values.insert(name, value);
     }
     let names: Vec<&str> = values.keys().map(String::as_str).collect();
-    let wgsl = wgsl_map(&body, &conditions, var, point, &names)?;
+    let wgsl = wgsl_map(body, conditions, var, point, &names)?;
     Ok(MapShader { wgsl, constants: values.into_values().collect() })
 }

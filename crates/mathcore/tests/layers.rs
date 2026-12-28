@@ -77,7 +77,7 @@ fn the_check_sees_a_path_that_reaches_up() {
 /// their module path. `lib.rs` re-exports everything and is the top. A feature folder's
 /// `mod.rs` only declares its files, so it has no rank. `ode/solution.rs` and `work_out/`
 /// are the insides of `ode.rs` and `work_out.rs` and count as them.
-const TOP_RANKS: [(&str, u32); 44] = [
+const TOP_RANKS: [(&str, u32); 46] = [
     ("types::value", 0),
     ("settled", 0),
     ("derivatives::implicit", 0),
@@ -120,8 +120,10 @@ const TOP_RANKS: [(&str, u32); 44] = [
     ("types::formula", 9),
     ("types::rules", 1),
     ("maps::map", 9),
-    ("maps::run", 10),
-    ("lib", 11),
+    ("maps::diagram", 10),
+    ("maps::run", 11),
+    ("maps::coloring", 12),
+    ("lib", 13),
 ];
 
 /// (from, to): `from` imports `to`, which is not of lower rank. Remove a line when the
