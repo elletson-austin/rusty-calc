@@ -112,14 +112,14 @@ pub(crate) fn in_order(roots: Vec<Expr>) -> Vec<Expr> {
 }
 
 /// offset + period·n, with the conditions beside `{n in Z}`.
-struct Family {
-    offset: Expr,
-    period: Expr,
+pub(crate) struct Family {
+    pub offset: Expr,
+    pub period: Expr,
     conditions: Vec<Condition>,
 }
 
 impl Family {
-    fn of(family: &Expr) -> Option<Family> {
+    pub(crate) fn of(family: &Expr) -> Option<Family> {
         let (value, mut conditions) = unguarded(family.clone());
         let Some(Condition::Integer(Expr::Var(n))) = conditions.pop() else { return None };
         let n = n.to_string();

@@ -186,6 +186,7 @@ pub fn solutions(
             unlisted_non_real: false,
             cases: Vec::new(),
             decimals: Vec::new(),
+            within: None,
         },
         other => panic!("solving for {x}: {other:?}"),
     }

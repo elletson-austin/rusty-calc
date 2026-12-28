@@ -9,6 +9,7 @@ use std::fmt;
 use crate::cas::calculus::expand_calculus;
 use crate::cas::certify::{narrowed, roots_in};
 use crate::cas::solve::{Solutions, solve_equation};
+use crate::cas::solve_range::{Range, in_range};
 use crate::cas::system::{SystemSolutions, solve_system};
 use crate::cas::words::{Piece, verdict_pieces};
 use crate::definitions::set::Definitions;
@@ -145,17 +146,19 @@ pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Res
         [_, unknown, lo, hi] if equals_signs(unknown).is_empty() => bound(lo, defs).zip(bound(hi, defs)),
         _ => None,
     };
-    if let (Some(range), [equation, unknown, ..]) = (written, args.as_slice()) {
+    if let (Some(range), [equation, unknown, lo, hi]) = (written, args.as_slice()) {
         if range.0 >= range.1 {
             return Err(MathError::new(format!(
                 "solve's range has to run up: {} is not below {}",
                 args[2], args[3]
             )));
         }
-        return equation_answer(equation, unknown, Some(range), defs);
+        // an exact answer is cut to the written range too, with its ends exact
+        let ends = (parse_with(lo, defs)?, parse_with(hi, defs)?);
+        return equation_answer(equation, unknown, Some(range), Some(&ends), defs);
     }
     match args.as_slice() {
-        [equation, unknown] => equation_answer(equation, unknown, view, defs),
+        [equation, unknown] => equation_answer(equation, unknown, view, None, defs),
         [equation] => Err(MathError::new(format!("solve needs its unknown named: solve({equation}, x)"))),
         [] => Err(MathError::new(USAGE)),
         args => {
@@ -190,11 +193,14 @@ pub fn solve_in(text: &str, defs: &Definitions, view: Option<(f64, f64)>) -> Res
 }
 
 /// One equation: its exact roots, or where those give up (or leave a factor unsolved), its
-/// real roots numerically in `range`, if there is one (7c).
+/// real roots numerically in `range`, if there is one (7c). `written` is that range's exact
+/// ends when the call has it: an exact answer is then cut to it too (`cas/solve_range.rs`);
+/// the view cuts nothing.
 fn equation_answer(
     equation: &str,
     unknown: &str,
     range: Option<(f64, f64)>,
+    written: Option<&(Expr, Expr)>,
     defs: &Definitions,
 ) -> Result<Verdict<Solved>> {
     let unknown = unknown_name(unknown, defs)?;
@@ -233,7 +239,20 @@ fn equation_answer(
     match (solve_equation(&lhs, &rhs, unknown)?, range) {
         (Verdict::Found(found), Some(range)) if !found.value.unsolved.is_empty() => numeric(range),
         (Verdict::CantTell(_), Some(range)) => numeric(range),
-        (verdict, _) => Ok(said(verdict.map(Solved::Equation))),
+        (verdict, range) => {
+            let verdict = match (written, range) {
+                (Some((lo, hi)), Some(range)) => {
+                    let shown = SearchedRange {
+                        unknown: Var::literal(unknown),
+                        lo: rounded_to_six(range.0),
+                        hi: rounded_to_six(range.1),
+                    };
+                    in_range(verdict, &Range { lo, hi, shown })?
+                }
+                (Some(_), None) | (None, _) => verdict,
+            };
+            Ok(said(verdict.map(Solved::Equation)))
+        }
     }
 }
 

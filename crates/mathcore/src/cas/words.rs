@@ -188,7 +188,10 @@ impl Solutions {
             pieces.push(words(lead));
             pieces.extend(alternatives(x, &self.non_real, &self.decimals));
         } else if real.is_empty() && self.unsolved.is_empty() {
-            pieces.push(words(if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }));
+            pieces.push(match &self.within {
+                Some(range) => Piece::Words(format!("no roots in {range}")),
+                None => words(if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }),
+            });
         } else {
             pieces.append(&mut real);
         }

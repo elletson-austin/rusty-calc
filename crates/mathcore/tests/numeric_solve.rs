@@ -71,7 +71,7 @@ fn touching_roots_and_none() {
         text.starts_with("roots found in -2 ≤ x ≤ 2, approximate: x ≈ ") && !text.contains(" or "),
         "{text}"
     );
-    assert_eq!(shown("solve(cos(x) = 1, x, -1, 1)", None).unwrap(), "x = 2*pi*n {n in Z}", "exact first");
+    assert_eq!(shown("solve(cos(x) = 1, x, -1, 1)", None).unwrap(), "x = 0", "exact first");
 }
 
 #[test]

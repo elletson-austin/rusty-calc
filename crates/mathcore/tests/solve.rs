@@ -862,3 +862,32 @@ fn polynomials_in_a_power_of_x() {
     // no quartic formula
     assert_eq!(solved_text("x^4 - x - 1 = 0, x"), "not solved exactly: x^4 - x - 1 = 0");
 }
+
+#[test]
+fn a_range_written_in_the_call_cuts_an_exact_answer() {
+    let said =
+        |args: &str| solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string();
+    for (args, answer) in [
+        ("x^3 - 3*x + 1 = 0, x, 0, 1", "x = 2*cos(4*pi/9) ≈ 0.347296"),
+        ("x^3 - 3*x + 1 = 0, x, 5, 6", "no roots in 5 ≤ x ≤ 6"),
+        // an end counts, at either side
+        ("x^2 = 2, x, 0, sqrt(2)", "x = sqrt(2)"),
+        ("x^2 = 2, x, -sqrt(2), 0", "x = -sqrt(2)"),
+        // roots in ℂ aren't in a real range
+        ("x^2 = -1, x, -5, 5", "no roots in -5 ≤ x ≤ 5"),
+        ("x^3 = 2, x, -5, 5", "x = 2^(1/3)"),
+        // families give their members
+        ("sin(x) = 0, x, -pi, pi", "x = -pi or x = 0 or x = pi"),
+        ("sin(x) = 1/2, x, 0, 10", "x = pi/6 or x = 5*pi/6 or x = 13*pi/6 or x = 17*pi/6"),
+        ("tan(x) = 1, x, -4, 4", "x = -3*pi/4 or x = pi/4 or x = 5*pi/4"),
+        ("cos(x) = 1, x, 1, 2", "no roots in 1 ≤ x ≤ 2"),
+        // too many to list, or n not linear: the family under the range
+        ("sin(x) = 0, x, 0, 1000000", "x = pi*n {0 ≤ pi*n ≤ 1000000} {n in Z}"),
+        // what can't be decided says so
+        ("a*x = 1, x, 0, 1", "x = 1/a {a ≠ 0}{0 ≤ 1/a ≤ 1}; for a = 0: no solutions"),
+        ("x*a = a, x, 2, 3", "no roots in 2 ≤ x ≤ 3; for a = 0: every x {2 ≤ x ≤ 3}"),
+        ("x = x, x, 0, 1", "every x {0 ≤ x ≤ 1}"),
+    ] {
+        assert_eq!(said(args), answer, "solve({args})");
+    }
+}

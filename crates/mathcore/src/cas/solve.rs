@@ -45,7 +45,7 @@ use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
-use crate::lang::cause::Cause;
+use crate::lang::cause::{Cause, SearchedRange};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, Var, free_vars, size};
 use crate::lang::number::Number;
@@ -87,6 +87,9 @@ pub struct Solutions {
     /// (`decimals.rs`): worked out once, since a row is set again every frame. `solve_equation`
     /// fills it in; empty when no root is long.
     pub decimals: Vec<(Expr, String)>,
+    /// The range written in the call, when the answer was cut to it (`solve_range.rs`):
+    /// nothing listed is then nothing in it.
+    pub within: Option<SearchedRange>,
 }
 
 /// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
@@ -337,6 +340,7 @@ impl Solutions {
             unlisted_non_real: false,
             cases: Vec::new(),
             decimals: Vec::new(),
+            within: None,
         }
     }
 }
