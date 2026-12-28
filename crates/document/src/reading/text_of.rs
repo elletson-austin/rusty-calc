@@ -39,7 +39,8 @@ pub(crate) fn text_of(shape: &Shape) -> Option<String> {
         | Style::Eigen
         | Style::Equilibria
         | Style::Eigenvectors
-        | Style::Separatrices => style.short_form(),
+        | Style::Separatrices
+        | Style::Dots => style.short_form(),
     };
     match shape {
         Shape::Function(formula) => Some(formula.clone()),

@@ -46,7 +46,7 @@ use crate::commands::{self, Command};
 use crate::document::SliderRange;
 use crate::line_words::{arrow_words, contour_levels, field_words};
 use crate::particle_options::ParticleOptions;
-use crate::plot::{Color, Plot, PlotKind};
+use crate::plot::{Color, NoDots, Plot, PlotKind};
 
 /// The most lines a document holds (the same limit as a file's).
 pub const MAX_LINES: usize = crate::script::MAX_LINES;
@@ -267,6 +267,8 @@ pub(crate) fn draw(
         Style::Separatrices => {
             Plot::equilibria(&system_of(formula, defs)?, color)?.with_kind(PlotKind::Separatrices)
         }
+        // under a solve row only (`read_indented`)
+        Style::Dots => Err(MathError::new(DOTS_USAGE)),
         // a named point, vector or matrix (Steps 9c, 9e), taken care of at the top
         Style::Dot | Style::Arrow { .. } | Style::Morph { .. } | Style::Eigen => {
             crate::shaped_plot::draw_shaped(formula, style, defs, color)
@@ -315,13 +317,16 @@ pub const LINE_WORDS: [&str; 12] =
     ["points", "on", "phase", "density", "dot", "speed", "trails", "method", "seed", "euler", "rk", "skip"];
 
 /// What an indented line can say: every form, so its words are the line language's (`LINE_WORDS`).
-pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen, equilibria";
+pub const INDENTED_USAGE: &str = "an indented line draws its formula: plot [colormap], contour [every n], tangent at (a, b), gradient [normed], hessdet [every n], critical points, extrema on g = c, from (a, b), arrows [normed] [density n] [phase], slopes [phase], particles [n] [speed] [trails], dot, arrow [from Q], morph s, eigen, equilibria, dots";
 
 /// What a `lorenz` line in the editor says: the preset is a command (Step 5e5).
 pub const PRESET_HINT: &str = "lorenz is a preset: type lorenz in the command bar, and it writes its lines here (constants, the system, its particles)";
 
 /// And a `mandelbrot` line.
 pub const MANDELBROT_HINT: &str = "mandelbrot is a preset: type mandelbrot in the command bar, and it writes its lines here (the points, the map, its run)";
+
+/// A `dots` line anywhere but under a solve row.
+const DOTS_USAGE: &str = "dots draws the roots of a solve row";
 
 /// Reads every line (see the module comment). Always one `LineReading` per line.
 #[must_use]
@@ -477,6 +482,19 @@ fn read_indented(
     }
     if matches!(readings[row].item, Item::Error(_)) {
         return error(format!("line {n} has an error"));
+    }
+    if matches!(style, Style::Dots) {
+        let (Shape::Solve(call), Item::Solve { answer, .. }) = (&shapes[row], &readings[row].item) else {
+            return error(DOTS_USAGE.to_string());
+        };
+        return match Plot::roots(call, answer, defs, color) {
+            Ok(plot) => (Item::Plot(Box::new(plot)), None),
+            Err(NoDots::System) => error(format!("dots draws one equation's roots; line {n} is a system")),
+            Err(NoDots::Unknown(unknown)) => {
+                error(format!("dots draws roots in x; line {n} solves for {unknown}"))
+            }
+            Err(NoDots::Error(e)) => error(explain(e, call)),
+        };
     }
     let (row_formula, row_style) = match &shapes[row] {
         Shape::Function(formula) => (formula.as_str(), None),
@@ -743,6 +761,8 @@ fn indented_shape(word: &str, rest: &str) -> Shape {
         },
         "dot" if rest.is_empty() => Shape::Indented { style: Style::Dot, own: None },
         "dot" => Shape::Error("Usage: dot, under a point or vector".to_string()),
+        "dots" if rest.is_empty() => Shape::Indented { style: Style::Dots, own: None },
+        "dots" => Shape::Error(DOTS_USAGE.to_string()),
         "arrow" if rest.is_empty() => Shape::Indented { style: Style::Arrow { from: None }, own: None },
         "arrow" => match rest.strip_prefix("from") {
             Some(from) if from.starts_with([' ', '(']) && !from.trim().is_empty() => Shape::Indented {

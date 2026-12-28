@@ -13,7 +13,9 @@ use crate::lang::cause::Cause;
 use crate::lang::error::Result;
 use crate::lang::expr::{BinOp, Expr, Var};
 use crate::numeric::compile::Compiled;
-use crate::numeric::measured::{Equations, LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_value};
+use crate::numeric::measured::{
+    Equations, LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_digits,
+};
 
 /// The multiplier's name among the unknowns: letters no one types.
 const LAMBDA: &str = "λʰ";
@@ -90,9 +92,9 @@ impl Lagrange {
         let unknowns: Vec<f64> = start.iter().copied().chain([lambda]).collect();
         let root = measured.solve(&self.equations, &unknowns)?;
         let mut told = Told::at(&root, n, LIST_DIGITS);
-        told.lambda = supported_value(root.at[n], root.off[n], LIST_DIGITS);
+        told.lambda = supported_digits(root.at[n], root.off[n], LIST_DIGITS);
         let (at, off) = (root.at[..n].to_vec(), root.off[..n].to_vec());
-        told.value = plain.at(&self.f, &at, &off).ok().and_then(|(v, e)| supported_value(v, e, LIST_DIGITS));
+        told.value = plain.at(&self.f, &at, &off).ok().and_then(|(v, e)| supported_digits(v, e, LIST_DIGITS));
         let mut partials = Vec::with_capacity(n + 1);
         for row in &self.equations.jacobian {
             let entries = row.iter().map(|d| measured.at(d, &root.at, &root.off));
@@ -111,7 +113,7 @@ impl Lagrange {
         }
         let mut told = Told::at(&root, start.len(), LIST_DIGITS);
         let value = plain.at(&self.f, &root.at, &root.off);
-        told.value = value.ok().and_then(|(v, e)| supported_value(v, e, LIST_DIGITS));
+        told.value = value.ok().and_then(|(v, e)| supported_digits(v, e, LIST_DIGITS));
         Ok(told)
     }
 }

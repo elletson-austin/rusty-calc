@@ -335,6 +335,56 @@ pub(crate) fn in_box(
     Ok((found, cut))
 }
 
+/// The members of one family of roots (`pi/6 + 2*pi*n {n in Z}`) inside `range`, from the
+/// left, at most `MAX_WINDOW_POINTS` of them; `true` when there are more. Those where the
+/// family's conditions on n don't hold are left out. Only what to draw, not part of any
+/// answer.
+///
+/// An error when they can't all be listed: the value isn't `a + b*n` in one index, a
+/// condition can't be decided, or more than `MAX_TUPLES` indices would have to be tried.
+pub fn members_in(family: &Expr, range: (f64, f64)) -> Result<(Vec<f64>, bool)> {
+    let unlisted = || MathError::new("this family's members can't all be listed");
+    let (value, conditions) = match family {
+        Expr::Guarded(value, conditions) => ((**value).clone(), conditions.as_slice()),
+        plain => (plain.clone(), &[][..]),
+    };
+    let indices = indices_of(std::slice::from_ref(&value));
+    let [index] = indices.as_slice() else { return Err(unlisted()) };
+    let conditions: Vec<Condition> = conditions
+        .iter()
+        .filter(|c| !matches!(c, Condition::Integer(Expr::Var(v)) if v.as_str() == index))
+        .cloned()
+        .collect();
+    let line = lines_in(std::slice::from_ref(&value), &indices, index).pop().ok_or_else(unlisted)?;
+    let tried = tried(std::slice::from_ref(&line), &[range]);
+    let compiled = compile(&value, &[index.as_str()])?;
+    // from the left: up from the first index, or for a falling family down from the last
+    let count = tried.count.min(MAX_TUPLES);
+    let last = tried.first.saturating_add_unsigned(tried.count.saturating_sub(1));
+    let mut found = Vec::new();
+    for step in 0..count {
+        let back = i64::try_from(step).map_err(|_| unlisted())?;
+        let k = if line.b > 0.0 { tried.first + back } else { last - back };
+        let at = compiled.eval(&[k as f64]);
+        if !(range.0 <= at && at <= range.1) {
+            continue;
+        }
+        match still_open(&conditions, index, &Expr::int(k), None)? {
+            Some(open) if open.is_empty() => {}
+            Some(_) => return Err(unlisted()),
+            None => continue,
+        }
+        if found.len() == MAX_WINDOW_POINTS {
+            return Ok((found, true));
+        }
+        found.push(at);
+    }
+    if tried.cut || tried.count > count {
+        return Err(unlisted());
+    }
+    Ok((found, false))
+}
+
 /// An exact method's points as an answer (O9a): found, every one (the method gives them
 /// all); none, proven by it, when there are none. Shared by critical points, constrained
 /// extrema and equilibria.

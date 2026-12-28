@@ -384,11 +384,38 @@ fn box_corners_on_screen(harness: &Harness<'static, CalcApp>, scale: f32) -> Vec
         .collect()
 }
 
-/// Pixels in rows `0..rows` that aren't the background.
-fn drawn_above(shot: &Shot, rows: usize) -> usize {
+/// The legend panel's own rectangle, in the shot's pixels: (left, top, right, bottom), from
+/// the last frame's shapes (the one rectangle filled with the panel's color).
+fn legend_panel(harness: &Harness<'static, CalcApp>, scale: f32) -> (usize, usize, usize, usize) {
+    let fill = egui::Color32::from_black_alpha(170);
+    let panels: Vec<egui::Rect> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(panels.len(), 1, "one legend panel: {panels:?}");
+    let origin = harness.state().viewport.rect().expect("drawn").min;
+    let (min, max) = (panels[0].min - origin, panels[0].max - origin);
+    let px = |points: f32| points * scale;
+    (
+        px(min.x).floor() as usize,
+        px(min.y).floor() as usize,
+        px(max.x).ceil() as usize,
+        px(max.y).ceil() as usize,
+    )
+}
+
+/// Pixels in rows `0..rows` that aren't the background, leaving out the rectangle `but`.
+fn drawn_above(shot: &Shot, rows: usize, but: (usize, usize, usize, usize)) -> usize {
     let background = 22; // #151617
+    let (left, top, right, bottom) = but;
     (0..rows.min(shot.height))
         .flat_map(|y| (0..shot.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| !((left..right).contains(&x) && (top..bottom).contains(&y)))
         .filter(|&(x, y)| shot.at(x, y).iter().any(|&c| (i32::from(c) - background).abs() > 30))
         .count()
 }
@@ -405,7 +432,10 @@ fn the_3d_box_cuts_plots_off_at_its_walls() {
         let top = box_corners_on_screen(&harness, scale).iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
         let rows = (top - 2.0 * f64::from(scale)).max(0.0) as usize;
         assert!(rows > 20, "the box's top corner is well below the top of the view: {top}");
-        assert_eq!(drawn_above(&shot_cut, rows), 0, "nothing above the box's highest corner");
+        // the legend's row for the surface is drawn up there, over the view: only its own
+        // rectangle is left out
+        let legend = legend_panel(&harness, scale);
+        assert_eq!(drawn_above(&shot_cut, rows, legend), 0, "nothing above the box's highest corner");
 
         // a taller box shows the whole bowl, and the camera frames it
         run(&mut harness, &["range z 0 200"]);
@@ -2120,5 +2150,66 @@ fn close_marks_on_a_hovered_curve_keep_off_each_other() {
         harness.event(egui::Event::PointerMoved(at));
         let marked = shot(&mut harness, "2d_focus_close_marks", scale);
         assert_all_plots_visible(&harness, &marked);
+    }
+}
+
+/// 3D: a row per surface, and at the cursor its (x, y), each z = f(x, y)'s z and a dot on
+/// the surface hovered (round 35).
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn the_3d_legend_reads_the_surface_under_the_cursor() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "z = (x^2 + y^2)/8\n    plot\n    tangent at (2, 2)\nz = sqrt(x + y) - 8\n    plot\n\
+                    x = y^2/8 - 9 + 0*z\n    plot\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        harness.run();
+        let rect = harness.state().viewport.rect().expect("drawn");
+        harness.hover_at(egui::pos2(rect.left() + 10.0, rect.bottom() + 20.0)); // off the view
+        shot(&mut harness, "legend_3d", scale);
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let on = [-3.0, -4.0, 25.0 / 8.0];
+        let (x, y) = plan.world_to_screen(on).expect("in view");
+        harness.hover_at(egui::pos2(rect.left() + x as f32, rect.top() + y as f32));
+        let shot = shot(&mut harness, "legend_3d_hover", scale);
+        assert!(shot.count_in(BLUE, (0.0, 0.0, 1.0, 1.0)) > shot.visible(30.0));
+    }
+}
+
+/// `dots` under solve rows (round 35): a dot at each root, and the row itself draws nothing.
+#[test]
+#[ignore = "needs a GPU; run with --ignored"]
+fn dots_at_a_solve_rows_roots() {
+    for scale in SCALES {
+        let mut harness = gpu_harness(scale);
+        let file = "y = x^2/4\n    plot\ny = x/2 + 2\n    plot\nsolve(x^2/4 = x/2 + 2, x)\n    dots\n\
+                    solve(sin(x) = 0, x)\n    dots\nsolve(x^2 = a, x)\n    dots\n";
+        harness.state_mut().session.start_scene(None, |doc| document::load_script(doc, file));
+        run(&mut harness, &["view xy", "range x -10 10", "range y -4 8"]);
+        let rect = harness.state().viewport.rect().expect("drawn");
+        let plan = render::frame(
+            harness.state().session.doc(),
+            harness.state().viewport.camera(),
+            f64::from(rect.width()),
+            f64::from(rect.height()),
+        );
+        let shot = shot(&mut harness, "dots", scale);
+        let colors: Vec<Color> = harness
+            .state()
+            .session
+            .doc()
+            .plots()
+            .filter(|(_, p)| p.kind() == document::PlotKind::Roots)
+            .map(|(_, p)| p.color())
+            .collect();
+        for p in [[-2.0, 1.0, 0.0], [4.0, 4.0, 0.0]] {
+            assert!(drawn_at(&shot, &plan, p, colors[0], 4), "a dot at {p:?}");
+        }
+        assert!(drawn_at(&shot, &plan, [std::f64::consts::PI, 0.0, 0.0], colors[1], 4));
     }
 }

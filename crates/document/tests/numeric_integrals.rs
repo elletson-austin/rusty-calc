@@ -564,3 +564,24 @@ fn searches_over_a_slow_tail_keep_their_points() {
         assert!(said.contains(point), "{command}: {said}");
     }
 }
+
+/// A listed point's numbers stop where their digits do, as `show`'s: `1.2e+02`, not `120`
+/// (round 35, P3).
+#[test]
+fn a_listed_points_digits_short_of_the_units_are_written_so() {
+    let doc = written(&[ROOTS]);
+    let listed = |command: &str| {
+        let out = document::commands::run(&doc, command);
+        out.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join("\n")
+    };
+    // two digits known, as `show` has it
+    assert_eq!(shows(&doc, "120 + 100000*(a - 2.768765)"), "≈ 1.2e+02");
+    let critical = listed("critical(x^2 + y^2 + sin(x*y)/10 + 120 + 100000*(a - 2.768765))");
+    assert!(critical.contains("(x, y) ≈ (0, 0), z ≈ 1.2e+02: min"), "{critical}");
+    // the multiplier and the value of a constrained point
+    let extrema = listed("extrema(x^2 + y^2 + exp(x)/100 + 44000*a, x + y = 2)");
+    assert!(extrema.contains("z ≈ 1.2183e+05, λ ≈ 2.0135: min"), "{extrema}");
+    // an eigenvalue
+    let rest = listed("equilibria(x' = -(120 + 100000*(a - 2.768765))*x + sin(x*y), y' = -y)");
+    assert!(rest.contains("λ ≈ -1.2e+02, -1"), "{rest}");
+}

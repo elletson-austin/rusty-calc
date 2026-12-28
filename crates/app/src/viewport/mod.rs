@@ -437,11 +437,13 @@ impl Viewport {
                     focus::paint(&painter, PlaneToScreen { rect, h_range, v_range }, marks, color);
                 }
             }
-            // only a modulus surface has a legend in 3D: its hues' key, and its value
+            // only surfaces have a legend in 3D: each one's row, and the values at the point
+            // of one under the cursor
             Region::ThreeD(_) => {
                 let surfaces = || {
                     doc.visible_plots().filter(|(id, plot)| {
-                        plot.coloring_of().is_some()
+                        (matches!(plot.kind(), document::PlotKind::Surface { .. })
+                            || plot.coloring_of().is_some())
                             && cache.entry(render::Key::Plot(*id)).is_some_and(|e| e.mesh.is_some())
                     })
                 };

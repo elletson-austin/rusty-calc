@@ -9,6 +9,7 @@ use mathcore::{
 use crate::actions::{self, Outcome};
 use crate::document::{Document, ObjectId};
 use crate::held::held_part;
+use crate::plot::one_equation;
 use crate::reading::Item;
 
 /// `show`, and a whole call of a vector field is shown as its vector: `show F(1, 2, 3)` →
@@ -153,14 +154,9 @@ pub fn is_drawable_row(doc: &Document, row: ObjectId) -> bool {
         // a bare `curl(F)` names a field; nothing to draw it with (Step 9b)
         Some(Item::Function(text)) => vector_operation_value(text, doc.resolved()).is_none(),
         Some(Item::Plot(_)) => true,
-        Some(
-            Item::Blank
-            | Item::Comment
-            | Item::Definition(_)
-            | Item::Solve { .. }
-            | Item::Unanswered(_)
-            | Item::Error(_),
-        )
+        // its `dots`, where it is one equation in x
+        Some(Item::Solve { call, answer }) => one_equation(call, answer, doc.resolved()).is_ok(),
+        Some(Item::Blank | Item::Comment | Item::Definition(_) | Item::Unanswered(_) | Item::Error(_))
         | None => false,
     };
     formula || is_vector_row(doc, row) || is_shaped_row(doc, row) || is_colored_row(doc, row)

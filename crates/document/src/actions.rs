@@ -735,14 +735,7 @@ fn subplot_line(
         return None;
     }
     let block = doc.block(row);
-    let plotted_below = block.iter().any(|&id| {
-        doc.line(id)
-            .is_some_and(|l| matches!(shape_of(l), Shape::Indented { style: Style::Plot { .. }, own: None }))
-    });
-    if way == Subplot::Plot && plotted_below {
-        return None;
-    }
-    if crate::subplots::same_as_another(doc, line, way) {
+    if crate::subplots::drawn_below(doc, &block, way) || crate::subplots::same_as_another(doc, line, way) {
         return None;
     }
     let (index, indent) = if way.is_nested() {
@@ -781,7 +774,8 @@ fn subplot_line(
             | Subplot::Eigen
             | Subplot::Equilibria
             | Subplot::Eigenvectors
-            | Subplot::Separatrices => new_doc,
+            | Subplot::Separatrices
+            | Subplot::Dots => new_doc,
         };
         Some((new_doc, id))
     })

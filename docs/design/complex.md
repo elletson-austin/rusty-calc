@@ -219,3 +219,17 @@ reads as soft light: 0.65 ambient and 0.35 diffuse (other surfaces: 0.3 and 1).
 
 **Left.** A value at the cursor on a `z = f(x, y)` surface: `surface_hit` takes any height, but
 which plots are read, and where it's shown in 3D, is a design question.
+
+## As built: the 3D legend for every surface (round 35, P1)
+
+The panel is shown in 3D whenever a surface is drawn: a row for every surface (graphs, tangent
+planes, parametric ones, modulus surfaces), in document order, at most `MAX_LEGEND_ROWS`. With
+the cursor on a surface, the header is its (x, y), each z = f(x, y) row (a tangent plane's too)
+says its z there (`—` where undefined or outside its restriction), and a dot marks the point
+on that surface. `value_under` now finds graphs z = f(x, y), tangent planes and modulus
+surfaces, the nearest first, so a surface in front does hide a modulus surface from the cursor.
+
+A graph can jump (1/x), and a ray passing between the two sheets changes side without meeting
+anything: a crossing farther than a millionth of the box's side from the graph is passed over.
+The points are found on the function, not the drawn triangles. Contours, curves and points
+have no row, and parametric surfaces and x = f(y, z) aren't picked.

@@ -70,7 +70,8 @@ pub fn readout<'a>(
             | PlotKind::Eigen
             | PlotKind::Equilibria
             | PlotKind::Eigenvectors
-            | PlotKind::Separatrices => {
+            | PlotKind::Separatrices
+            | PlotKind::Roots => {
                 plot.label()
             }
             PlotKind::Curve
@@ -213,7 +214,8 @@ fn plot_line(plot: &Plot, plane: Plane, h: f64, v: f64) -> Option<Reading> {
         | PlotKind::Eigen
         | PlotKind::Equilibria
         | PlotKind::Eigenvectors
-        | PlotKind::Separatrices => None,
+        | PlotKind::Separatrices
+        | PlotKind::Roots => None,
     }
 }
 
@@ -283,7 +285,7 @@ pub(crate) fn fixed(value: f64, decimals: usize) -> String {
 }
 
 /// Five significant digits, without float noise (0.30000000000000004) or -0.
-fn significant(value: f64) -> String {
+pub(crate) fn significant(value: f64) -> String {
     format_g(round_to(value, 10) + 0.0, 5)
 }
 

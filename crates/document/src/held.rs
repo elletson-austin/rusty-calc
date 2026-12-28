@@ -103,10 +103,10 @@ pub(crate) fn held_formula(
     defs.rounded_formula(&expr, keep_form, most)
 }
 
-/// A number of a point worked out with errors, as a list says it: to six digits, or that it
-/// can't tell.
-pub(crate) fn told_number(value: Option<f64>) -> String {
-    value.map_or_else(|| "can't tell".to_string(), |v| format_g(v, 6))
+/// A number of a point worked out with errors, as a list says it: to the digits that are
+/// known (`1.2e+02`, not `120`, where they stop short of the units), or that it can't tell.
+pub(crate) fn told_number(value: Option<(f64, usize)>) -> String {
+    value.map_or_else(|| "can't tell".to_string(), |(v, digits)| format_g(v, digits))
 }
 
 /// What a point is: `word`, the plain search's, where the errors can't change it.

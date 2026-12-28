@@ -8,7 +8,7 @@ use crate::equilibria::{Equilibria, FoundEquilibria, eigenvalues_of, kind_of_num
 use crate::lang::error::Result;
 use crate::lang::expr::Expr;
 use crate::lang::verdict::Coverage;
-use crate::numeric::measured::{LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_value};
+use crate::numeric::measured::{Digits, LIST_DIGITS, Measured, Told, ToldPoints, agreed, supported_digits};
 use crate::ode::system_of;
 
 impl Equilibria {
@@ -61,7 +61,7 @@ impl Equilibria {
 
 /// J's eigenvalues to the digits the entries' errors support: how far each part moves as the
 /// entries are turned up and down.
-fn eigenvalues(entries: &[(f64, f64)], n: usize) -> Vec<(Option<f64>, Option<f64>)> {
+fn eigenvalues(entries: &[(f64, f64)], n: usize) -> Vec<(Digits, Digits)> {
     let mut values: Vec<f64> = entries.iter().map(|&(v, _)| v).collect();
     let square = |v: &[f64]| v.chunks(n).map(<[f64]>::to_vec).collect::<Vec<_>>();
     let said = eigenvalues_of(&square(&values));
@@ -83,8 +83,8 @@ fn eigenvalues(entries: &[(f64, f64)], n: usize) -> Vec<(Option<f64>, Option<f64
             // the arithmetic of the formula has its own rounding
             let rounding = 8.0 * f64::EPSILON * re.hypot(im);
             (
-                supported_value(re, r + rounding, LIST_DIGITS),
-                supported_value(im, i + rounding * f64::from(u8::from(im != 0.0)), LIST_DIGITS),
+                supported_digits(re, r + rounding, LIST_DIGITS),
+                supported_digits(im, i + rounding * f64::from(u8::from(im != 0.0)), LIST_DIGITS),
             )
         })
         .collect()

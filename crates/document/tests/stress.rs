@@ -311,3 +311,36 @@ fn hostile_colorings_answer_on_a_small_stack() {
     let readings = on_small_stack(60, move || read(&lines));
     assert_eq!(readings.lines().len(), 7 + 2 * names.len() + 400);
 }
+
+/// `dots` (display.md): huge ranges, tiny steps and families with too many members answer
+/// quickly, at most 100 dots.
+#[test]
+fn hostile_dots_answer_on_a_small_stack() {
+    let calls = [
+        "sin(x) = 0, x",
+        "sin(1000000000*x) = 0, x",
+        "sin(x^2) = 0, x",
+        "sin(1/x) = 0, x",
+        "floor(sin(x)) = 0, x",
+        "sin(x) = 0, x, 0, 1000000000",
+        "cos(x) = x/1000, x",
+    ];
+    let lines: Vec<Line> = calls
+        .iter()
+        .flat_map(|c| [Line::new(0, format!("solve({c})"), RED), Line::new(1, "dots", RED)])
+        .collect();
+    on_small_stack(60, move || {
+        let readings = read(&lines);
+        let plots: Vec<_> = readings
+            .lines()
+            .iter()
+            .filter_map(|r| if let Item::Plot(plot) = &r.item { Some(plot) } else { None })
+            .collect();
+        assert_eq!(plots.len(), lines.len() / 2);
+        for plot in plots {
+            for range in [(-1e300, 1e300), (1e15, 1e15 + 8.0), (-1e-300, 1e-300), (5.0, 5.0), (-15.0, 15.0)] {
+                assert!(plot.dots_over(range).is_some_and(|dots| dots.at.len() <= 100));
+            }
+        }
+    });
+}
