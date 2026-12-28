@@ -87,6 +87,8 @@ pub(super) fn merge_positive_power_bases(c: &mut Number, factors: &mut SortedMap
             let over = q.pow(i32::try_from(k.checked_neg()?).ok()?)?;
             *c = Number::fold(BinOp::Mul, c, &Number::Exact(over))?;
         }
+        // a lone group among them is multiplied out, as reading the sum back would
+        let mut exponent = settle(exponent)?;
         // 4^(x + 1/3) is 2^(2/3)·4^x: the number beside it is a power of 2 (`smallest_base`),
         // which 4^x can't take back
         if constant_comes_out(&base, &exponent) {

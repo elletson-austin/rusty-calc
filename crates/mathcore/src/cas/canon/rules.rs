@@ -203,7 +203,7 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
     if c.signum() <= 0 {
         return None;
     }
-    let times = |k: i64| settle(scale(v.clone(), &Number::int(k))?);
+    let times = |k: i64| multiplied_out(scale(v.clone(), &Number::int(k))?);
     // one power alone: its exponent is multiplied by v
     if product.0.len() == 1
         && let Some((a, &k)) = product.0.iter().next()
@@ -218,12 +218,12 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
                 // √u is u^(1/2)
                 Atom::Call(Func::Sqrt, u) if known_positive(u) => {
                     let half = Number::Exact(Rational::new(1, 2)?);
-                    return power((**u).clone(), settle(scale(times(k)?, &half)?)?);
+                    return power((**u).clone(), multiplied_out(scale(times(k)?, &half)?)?);
                 }
                 // k is 1: a base known positive has its whole powers in the exponent
                 // not 1^u, which the integrator would read as an exponential: ln 1 = 0
                 Atom::Pow(b, u) if k == 1 && known_positive(b) && is_real(u) && !is_one(b) => {
-                    return power((**b).clone(), multiply((**u).clone(), v.clone())?);
+                    return power((**b).clone(), multiplied_out(multiply((**u).clone(), v.clone())?)?);
                 }
                 Atom::Const(_)
                 | Atom::Num(_)
@@ -244,7 +244,7 @@ pub(super) fn power_of_a_positive_power(base: &Canon, v: &Canon) -> Option<Canon
         {
             // a number base's whole powers are in the number beside it: √(2·∛2) is √(2^(4/3))
             let whole = add(u, number(Number::int(m)))?;
-            return power(number(Number::Exact(b)), multiply(whole, v.clone())?);
+            return power(number(Number::Exact(b)), multiplied_out(multiply(whole, v.clone())?)?);
         }
     }
     // a product or a number times it: only a root, and only where all of it comes out
@@ -286,6 +286,20 @@ fn number_power(a: &Atom) -> Option<(Rational, Canon)> {
     };
     let b = b.exact_number().filter(|b| b.signum() > 0)?;
     Some((b, u))
+}
+
+/// The exponent with a number times a sum multiplied out: (x + 1)/3 as x/3 + 1/3. It's what
+/// adding another exponent to it would give, so however the powers were grouped.
+fn multiplied_out(e: Canon) -> Option<Canon> {
+    if is_zero(&e.constant)
+        && e.terms.len() == 1
+        && let Some((product, c)) = e.terms.iter().next()
+        && let Some(sum) = lone_group(product)
+        && let Some(out) = distribute(c, sum)
+    {
+        return settle(out);
+    }
+    settle(e)
 }
 
 /// Whether there's no i or inf anywhere inside: a letter is a real number.
