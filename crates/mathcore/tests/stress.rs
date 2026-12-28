@@ -3054,3 +3054,25 @@ fn a_long_polynomial_in_one_function_fits_half_the_stack() {
         assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{text}");
     }
 }
+
+#[test]
+fn solves_newer_ways_are_bounded() {
+    // logs to gather, absolute values to split, a monotone sum to try numbers in, a long
+    // family in a range, and complex numbers of great size
+    let cases = [
+        "solve(2^(1000000*x) + x = 2, x)",
+        "solve(x^999999999 + 2^x = 7, x)",
+        "solve(16*ln(x^100000 + 1) + 16*ln(x + 1) = 100000, x)",
+        "solve(16*ln(x) - 15*ln(x + 1) + 13*ln(x + 2) - 11*ln(x + 3) = 7, x)",
+        "solve(abs(x^9999 - 1) + abs(x^9998) + abs(x) = 7, x)",
+        "solve(sin(x) = 0, x, 0, 10^100)",
+        "solve(sin(10^100*x) = 0, x, 0, 1)",
+        "solve(x^2 + (1 + i)^1000*x = i, x)",
+    ];
+    for text in cases {
+        let answer = on_stack(1 << 19, 60, move || {
+            mathcore::solve_with(text, &mathcore::Definitions::default()).map(|s| s.to_string())
+        });
+        assert!(answer.as_ref().map_or_else(|e| !e.to_string().is_empty(), |a| !a.is_empty()), "{text}");
+    }
+}

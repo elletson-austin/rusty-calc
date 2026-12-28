@@ -975,3 +975,24 @@ fn a_sum_that_only_rises_has_one_root() {
     assert!(refused("2^x - 3^x = 0, x").contains("exactly yet"));
     assert!(refused("sqrt(x) + sqrt(x + 1) = 2, x").contains("exactly yet"));
 }
+
+#[test]
+fn guards_that_always_hold_go_and_a_zero_base_is_a_case() {
+    let said =
+        |args: &str| solve_with(&format!("solve({args})"), &Definitions::default()).expect(args).to_string();
+    for (args, answer) in [
+        // tan and cot have their poles on the real line only
+        ("tan(x)*(x^2 + 1) = 0, x", "x = pi*n {n in Z}; in ℂ also: x = -i or x = i"),
+        ("cot(x)*(x^2 + 4) = 0, x", "x = pi/2 + pi*n {n in Z}; in ℂ also: x = -2*i or x = 2*i"),
+        // 0^x is 0 for every x > 0
+        ("a^x = 0, x", "no real solutions {a ≠ 0}; for a = 0: every x {x > 0}"),
+        ("0^x = 0, x", "every x {x > 0}"),
+        ("0^(x - 2) = 0, x", "every x {x - 2 > 0}"),
+        ("3*(a - 1)^x = 0, x", "no real solutions {a - 1 ≠ 0}; for a = 1: every x {x > 0}"),
+        ("0^x = 0, x, -1, 1", "every x {x > 0}{-1 ≤ x ≤ 1}"),
+        ("2^x = 0, x", "no solutions"),
+    ] {
+        assert_eq!(said(args), answer, "solve({args})");
+    }
+    assert!(said("b*a^x = 0, x").starts_with("no real solutions {a ≠ 0}{b ≠ 0}; for "));
+}

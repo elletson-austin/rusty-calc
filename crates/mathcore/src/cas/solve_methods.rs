@@ -17,7 +17,7 @@ use crate::cas::canon::Canon;
 use crate::cas::isolate::coefficients::coefficients_of;
 use crate::cas::join::in_order;
 use crate::cas::one_function::{Atom, Term, read};
-use crate::cas::simplify::{decided, simplify};
+use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve::{Solutions, solve_plain, still_open, unguarded};
 use crate::exact::{Integer, Rational};
 use crate::lang::error::{MathError, Result};
@@ -40,6 +40,60 @@ pub(crate) fn by_other_methods(top: &Canon, x: &str, conditions: &[Condition]) -
         return Ok(Some(found));
     }
     Ok(by_monotony(top, x, conditions)?)
+}
+
+/// c·b^w = 0, x in w only (c and b free of it): nowhere when b isn't 0, everywhere
+/// w > 0 when it is (0^w). With a parameter in b: none under {b ≠ 0}, and its values where b
+/// is 0 are cases. `None` for a b known not to be 0, which undoing answers, and for any other
+/// shape.
+pub(crate) fn zero_of_a_power(top: &Canon, x: &str, conditions: &[Condition]) -> Result<Option<Solutions>> {
+    let views = top.term_views();
+    let [(coefficient, factors)] = views.as_slice() else { return Ok(None) };
+    let (mut power, mut others) = (None, Vec::new());
+    for (factor, k) in factors {
+        let Some(e) = factor.to_expr() else { return Ok(None) };
+        if !free_vars(&e).contains(x) {
+            others.push(e);
+        } else if let Expr::Bin(BinOp::Pow, base, exponent) = e
+            && *k >= 1
+            && power.is_none()
+        {
+            power = Some((base, exponent));
+        } else {
+            return Ok(None);
+        }
+    }
+    let Some((base, exponent)) = power else { return Ok(None) };
+    if !coefficient.is_exact() || free_vars(&base).contains(x) || !free_vars(&exponent).contains(x) {
+        return Ok(None);
+    }
+    let mut solutions = Solutions::none(x);
+    match decided(&Condition::NonZero((*base).clone())) {
+        Some(true) => return Ok(None),
+        Some(false) if others.is_empty() => {
+            // 0^w has a value, 0, where w > 0: that says all the domain does of it
+            let mut where_zero = vec![compare(&exponent, Rel::Greater)];
+            let power = Expr::Bin(BinOp::Pow, base, exponent);
+            let of_the_power = domain(&power).unwrap_or_default();
+            where_zero.extend(conditions.iter().filter(|c| !of_the_power.contains(c)).cloned());
+            solutions.everything = Some(where_zero);
+        }
+        Some(false) => return Ok(None),
+        None => {
+            if free_vars(&base).is_empty() {
+                return Ok(None);
+            }
+            solutions.not_real = true;
+            solutions.nonzero.push(*base);
+            // a factor without x that may be 0 makes every x a root there
+            for other in others {
+                if decided(&Condition::NonZero(other.clone())) != Some(true) {
+                    solutions.nonzero.push(other);
+                }
+            }
+        }
+    }
+    Ok(Some(solutions))
 }
 
 /// `left` = `right` solved for a part of another method: `None` when it isn't all of the

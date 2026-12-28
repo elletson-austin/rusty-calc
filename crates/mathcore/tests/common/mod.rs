@@ -187,6 +187,7 @@ pub fn solutions(
             cases: Vec::new(),
             decimals: Vec::new(),
             within: None,
+            nonzero: Vec::new(),
         },
         other => panic!("solving for {x}: {other:?}"),
     }

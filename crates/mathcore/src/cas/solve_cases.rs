@@ -259,7 +259,9 @@ pub(crate) fn equation_cases(
         }
         return Ok(cases);
     }
-    Ok(cases_for(lhs, rhs, x, &nonzero_guards(&found.roots), &[], 1, &mut budget))
+    let mut zeros = nonzero_guards(&found.roots);
+    zeros.extend(found.nonzero.iter().cloned());
+    Ok(cases_for(lhs, rhs, x, &zeros, &[], 1, &mut budget))
 }
 
 /// The cases, at nesting `level`, of the values that make one of `zeros` 0, except those
@@ -340,7 +342,9 @@ fn case_answer(
     }
     let mut answer = solve_plain(&l, &r, x)?;
     if level < MAX_LEVELS {
-        answer.cases = cases_for(&l, &r, x, &nonzero_guards(&answer.roots), &assumed, level + 1, budget);
+        let mut zeros = nonzero_guards(&answer.roots);
+        zeros.extend(answer.nonzero.iter().cloned());
+        answer.cases = cases_for(&l, &r, x, &zeros, &assumed, level + 1, budget);
     }
     Ok(answer)
 }

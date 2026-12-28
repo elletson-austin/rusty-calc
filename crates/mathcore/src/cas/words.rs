@@ -192,6 +192,10 @@ impl Solutions {
                 Some(range) => Piece::Words(format!("no roots in {range}")),
                 None => words(if self.not_real { NO_REAL_SOLUTIONS } else { NO_SOLUTIONS }),
             });
+            if !self.nonzero.is_empty() {
+                let needs = self.nonzero.iter().cloned().map(Condition::NonZero).collect();
+                pieces.push(Piece::Conditions(needs));
+            }
         } else {
             pieces.append(&mut real);
         }

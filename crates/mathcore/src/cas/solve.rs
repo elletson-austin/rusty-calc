@@ -44,7 +44,7 @@ use crate::cas::poly::Poly;
 use crate::cas::simplify::{decided, domain, simplify};
 use crate::cas::solve_cases::{Case, equation_cases};
 use crate::cas::solve_complex::complex_quadratic;
-use crate::cas::solve_methods::by_other_methods;
+use crate::cas::solve_methods::{by_other_methods, zero_of_a_power};
 use crate::cas::solve_parameters::high_degree;
 use crate::exact::{Integer, Rational};
 use crate::lang::cause::{Cause, SearchedRange};
@@ -92,6 +92,9 @@ pub struct Solutions {
     /// The range written in the call, when the answer was cut to it (`solve_range.rs`):
     /// nothing listed is then nothing in it.
     pub within: Option<SearchedRange>,
+    /// What must not be 0 for nothing listed to be none: a^x = 0 has no solutions {a ≠ 0},
+    /// while 0^x is 0 for every x > 0, which is a case of its own.
+    pub nonzero: Vec<Expr>,
 }
 
 /// What an answer says after the real roots of a power u^k = t it undid (`unlisted_non_real`).
@@ -140,7 +143,7 @@ fn with_cases(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher) -> Stopped<Soluti
 pub(crate) fn judge(s: Solutions) -> Verdict<Solutions> {
     let listed =
         !s.roots.is_empty() || !s.non_real.is_empty() || !s.families.is_empty() || s.everything.is_some();
-    if !listed && s.unsolved.is_empty() && s.cases.is_empty() {
+    if !listed && s.unsolved.is_empty() && s.cases.is_empty() && s.nonzero.is_empty() {
         return Verdict::None(if s.not_real { Proof::NotReal } else { Proof::Exhausted(Methods::default()) });
     }
     let coverage = if !s.unsolved.is_empty() {
@@ -183,6 +186,10 @@ fn solve_as(lhs: &Expr, rhs: &Expr, x: &str, higher: Higher, split: bool) -> Sto
     }
     let unknown = Canon::of(&Expr::var(x)).expect("a variable has a canonical form");
     let Some(p) = Poly::of(&top, &unknown) else {
+        // b^w = 0 for a base that is, or may be, 0
+        if let Some(found) = zero_of_a_power(&top, x, &conditions)? {
+            return Ok(found);
+        }
         // a quadratic with complex numbers for coefficients has its roots in ℂ listed
         if let Some(found) = complex_quadratic(&top, &unknown, x, &conditions)? {
             return Ok(found);
@@ -351,6 +358,7 @@ impl Solutions {
             cases: Vec::new(),
             decimals: Vec::new(),
             within: None,
+            nonzero: Vec::new(),
         }
     }
 }
@@ -655,12 +663,24 @@ fn finished(root: &Expr, integer: Option<&str>) -> Result<(Expr, bool)> {
     Ok((if offset == Expr::int(0) { step } else { Expr::bin(BinOp::Add, offset, step) }, flipped))
 }
 
+/// Whether `condition` is that tan, cot, sec or csc has a value at a number known not to be
+/// real: their poles are all real (tan(i) = i·tanh(1)), so it does.
+fn holds_off_the_line(condition: &Condition) -> bool {
+    let Condition::Defined(Expr::Call(Func::Tan | Func::Cot | Func::Sec | Func::Csc, u)) = condition else {
+        return false;
+    };
+    Canon::of(u).is_some_and(|c| c.is_non_real())
+}
+
 /// `decided`, and when that can't tell, `decided` of the condition simplified. Canon leaves
 /// some zeros unreduced (`b*c/d*d - b*c` is 0 only after simplifying: the answer printed
 /// `e/0 {0 ≠ 0}`, C4j's "found, not fixed"), and a guard that is 0 ≠ 0 is false, so its
 /// root is dropped. The condition is kept as it was written; only the decision uses the
 /// simplified form (the `d ≠ 0` simplifying adds is the domain's, already a condition).
 pub(crate) fn decided_simplified(condition: &Condition) -> Option<bool> {
+    if holds_off_the_line(condition) {
+        return Some(true);
+    }
     decided(condition).or_else(|| {
         let simple = condition.rebuilt(condition.exprs().into_iter().map(|e| unguarded(simplify(e).expr).0));
         decided(&simple)
