@@ -7136,3 +7136,51 @@ proptest_divided! { 8;
         prop_assert!(answer.contains("every x"), "{}: {}", text, answer);
     }
 }
+
+// Known signs clip: a surface h(u) + k(v), u and v each a variable shifted or mirrored, has
+// its domain where u and v are positive and exactly one critical point there.
+
+/// h(u) with h' = 0 only at u = (n/2)^2, and h's text.
+fn one_turn(shape: usize, u: &str, n: i32) -> String {
+    let p = format!("({n}/2)^2");
+    match shape {
+        0 => format!("(ln({u}) - ({u})/{p})"),
+        1 => format!("(ln({u}) - ({u})^2/(2*{p}^2))"),
+        2 => format!("(({u}) - {p}*ln({u}))"),
+        3 => format!("(sqrt({u}) - ({u})/(2*({n}/2)))"),
+        4 => format!("(({u})^(3/2) - (3/2)*({n}/2)*({u}))"),
+        _ => format!("(({u})*ln({u}) - ({u})*(ln({p}) + 1))"),
+    }
+}
+
+proptest_divided! { 16;
+    #[test]
+    fn the_one_critical_point_in_a_domain_is_proven(
+        shapes in (0usize..6, 0usize..6),
+        roots in (1i32..5, 1i32..5),
+        edges in (-3i32..4, -3i32..4),
+        mirrored in (any::<bool>(), any::<bool>()),
+    ) {
+        let side = |name: &str, edge: i32, mirrored: bool| {
+            if mirrored { format!("{edge} - {name}") } else { format!("{name} - {edge}") }
+        };
+        let (u, v) = (side("x", edges.0, mirrored.0), side("y", edges.1, mirrored.1));
+        let surface = format!("{} + {}", one_turn(shapes.0, &u, roots.0), one_turn(shapes.1, &v, roots.1));
+        let at = |edge: i32, mirrored: bool, n: i32| {
+            let p = f64::from(n * n) / 4.0;
+            f64::from(edge) + if mirrored { -p } else { p }
+        };
+        let point = [at(edges.0, mirrored.0, roots.0), at(edges.1, mirrored.1, roots.1)];
+        let f = parse(&surface).unwrap();
+        let (fx, fy) = (diff(&f, "x").unwrap(), diff(&f, "y").unwrap());
+        let range = [-10, 10].map(|_| {
+            Interval::new(Rational::integer(-10), Rational::integer(10)).unwrap()
+        });
+        let boxes = zeros_in([&fx, &fy], ["x", "y"], Some(&f), &range, &range, &[]);
+        let boxes = boxes.map_err(|why| TestCaseError::fail(format!("{surface}: {why}")))?;
+        prop_assert_eq!(boxes.len(), 1, "{}: {:?}", surface, boxes);
+        let holds = (0..2)
+            .all(|i| boxes[0][i].lo().to_f64() - 1e-9 <= point[i] && point[i] <= boxes[0][i].hi().to_f64() + 1e-9);
+        prop_assert!(holds, "{}: {:?} isn't in {:?}", surface, point, boxes);
+    }
+}

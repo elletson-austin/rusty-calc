@@ -3489,3 +3489,22 @@ fn solve_stops_at_corners_and_edges_decided_early() {
         });
     }
 }
+
+/// Known signs clip: a domain with many conditions, and one with many operations to cut,
+/// stay within the proof's caps.
+#[test]
+fn proving_the_zeros_of_a_plane_with_many_known_signs_is_bounded() {
+    let many = (0..60).map(|k| format!("ln(x + {k}/61)")).collect::<Vec<_>>().join(" + ");
+    let roots = (0..40).map(|k| format!("sqrt(x*y - {k})")).collect::<Vec<_>>().join(" + ");
+    let nested = (0..12).fold("x".to_string(), |u, _| format!("sqrt({u} + y)"));
+    for text in [many, roots, nested] {
+        let z = parse(&format!("{text} - x + y^2")).unwrap();
+        let (fx, fy) = (mathcore::diff(&z, "x"), mathcore::diff(&z, "y"));
+        let (Ok(fx), Ok(fy)) = (fx, fy) else { continue };
+        let side = Interval::new(Rational::integer(-10), Rational::integer(10)).unwrap();
+        let range = [side.clone(), side];
+        on_stack(1 << 19, 120, move || {
+            zeros_in([&fx, &fy], ["x", "y"], Some(&z), &range, &range, &[]).is_ok()
+        });
+    }
+}

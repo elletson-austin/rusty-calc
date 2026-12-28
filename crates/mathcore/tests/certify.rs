@@ -353,3 +353,47 @@ fn a_root_on_the_edge_of_a_domain_or_beside_a_limit_is_proven() {
     assert_eq!(all_of("solve(sqrt(x) = x*cos(x), x, -5, 0)"), 1);
     assert_eq!(all_of("solve(x*ln(x) = -1/5, x, 0, 5)"), 2);
 }
+
+// Known signs clip (docs/design/confidence.md): the domain's u > 0 cuts u's ranges to it.
+
+#[test]
+fn a_partial_read_on_both_sides_of_its_edge_is_cut_to_the_domain() {
+    // 1/x is the partial of ln x, and the domain says x > 0: one point, proven
+    for (surface, count) in [
+        ("ln(x) - x^2/2 + y^2", 1),
+        ("ln(-x) - x^2/2 + y^2", 1),
+        ("ln(x - 1) - x^2/2 + y^2", 1),
+        ("ln(2 - y) - y^2/2 + x^2", 1),
+        ("ln(x) + ln(y) - x - y", 1),
+        ("sqrt(x) - x/2 + y^2", 1),
+        ("ln(x) - x/2 + ln(3 - x) + y^2", 1),
+        // a restriction is part of the domain, strict or not, either way round
+        ("(x - 1)^2 + y^2 {x ≥ 0}", 1),
+        ("(x + 1)^2 + y^2 {x > 0}", 0),
+        // no point of the domain at all
+        ("ln(-x^2 - 1) + x^2 + y^2", 0),
+    ] {
+        assert_eq!(critical_over(surface, VIEW, VIEW), (count, Ok(())), "{surface}");
+    }
+}
+
+#[test]
+fn cutting_to_the_domain_claims_nothing_it_can_t() {
+    // right, or can't tell
+    for (surface, points) in [("sqrt(x)*y - x", 0), ("x*ln(x) + y^2", 1)] {
+        let (count, said) = critical_over(surface, VIEW, VIEW);
+        assert_eq!(count, points, "{surface}");
+        assert!(said.is_ok() || said.unwrap_err().contains("may have no value"), "{surface}");
+    }
+    let said = |surface: &str, x, y| critical_over(surface, x, y).1.unwrap_err();
+    // x^2 + y^2 != 0 gives no sign
+    assert!(said("ln(x^2 + y^2) - x", VIEW, VIEW).contains("may have no value"));
+    // a zero on the domain's own edge is neither claimed nor cut away
+    assert!(said("x^2 + y^2 {x ≥ 0}", VIEW, VIEW).contains("may have no value"));
+    assert!(said("x^2 + y^2 {x > 0}", VIEW, VIEW).contains("may have no value"));
+    // x*y > 0 gives no sign to x or y alone
+    assert!(said("ln(x*y) - x - y", VIEW, VIEW).contains("may have no value"));
+    // on the view's edge, and degenerate, inside a domain that is cut
+    assert!(said("ln(x) - x + y^2", (1.0, 2.0), VIEW).starts_with("a root is too near an end"));
+    assert!(said("ln(x) - x + y^4", VIEW, VIEW).starts_with("a root where the function is flat"));
+}
