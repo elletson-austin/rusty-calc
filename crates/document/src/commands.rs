@@ -67,7 +67,7 @@ pub const HELP: &str = "Commands:
     ... other letters are parameters: solve(a*x = b, x) is x = b/a {a ≠ 0}
     ... linear systems: solve(x + y = 3, x - y = 1, x, y); free unknowns are parameters
     ... else numeric roots, approximate: solve(cos(x) = x, x) searches the view's x range,
-        solve(cos(x) = x, x, -5, 5) the range you name
+        solve(cos(x) = x, x, -5, 5) the range you name; exact roots are cut to it too
   lorenz                   the Lorenz attractor (or: preset lorenz, add lorenz): writes
     ... its constants with sliders, its system and particles, and fits the 3D box
   mandelbrot               the Mandelbrot set, as the lines that draw it, in the xy view
@@ -101,9 +101,11 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
     ... in x, y, z also as a line of its own: the list beside it, the points as dots in the box
   x -> cos(x)              a map, in the editor; under it: from 1 steps 30 (dots at (k, x_k));
                            ... skip 10 leaves the first 10 steps out
+    ... x -> r*x*(1 - x) {0 <= x <= 1}: braces say how long it goes on
   r = grid(2.5, 4, 800)    then x -> r*x*(1 - x) and, under it, from 0.5 steps 1000 skip 500:
                            the bifurcation diagram, dots (r, x_k) for every r
-    ... x -> r*x*(1 - x) {0 <= x <= 1}: braces say how long it goes on
+  c = grid(-2 - 2i, 2 + 2i, 400)   then w = c^2 + 1 and, under it, plot colormap: each point
+                           coloured by w's angle (hue) and size (black at 0, white far out)
   equilibria(F)            a system's equilibria (F = 0) and their types by J's eigenvalues: saddle,
     ... node, spiral (stable or not; in x, y, z focus-node, saddle-focus); exact in the plane where
     ... it can be: equilibria(x' = y, y' = x - x^3 - 0.2y); in x, y, z found numerically;
@@ -117,7 +119,8 @@ Math: + - * / ^, implicit multiplication (2x, xy), |x|, pi, e, i (i^2 = -1; not 
   apart(f), apart(f, x)    partial fractions: apart(1/(x^2 - 1)) is 1/(2*(x - 1)) - 1/(2*(x + 1))
   diff(f, x)               partial derivative ∂f/∂x  (diff(f) if f has one variable)
   integrate(f, x)          an antiderivative ∫ f dx (integrate(f) if f has one variable)
-  integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be
+  integrate(f, t, a, b)    ∫ from a to b of f dt, exact when it can be; else ≈ and the digits
+                           that are known; a or b may be inf or -inf: integrate(e^(-t), t, 0, inf)
   steps integrate(f, x)    how the antiderivative was found, a step per line, then the answer
   rootsum(p, z, f)         the sum of f over the roots z of the polynomial p
   F(x, y, z) = (x, y, z)   a vector field (also F(x, y)); show F(1, 2, 3), F(1, 2, 3).x; arrows under it
