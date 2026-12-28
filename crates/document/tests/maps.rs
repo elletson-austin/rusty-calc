@@ -160,7 +160,7 @@ const COLORED: [&str; 3] = ["c = grid(-2 - 2i, 2 + 2i, 400)", "w = c^2 + 1", "  
 
 #[test]
 fn a_value_over_a_grid_is_colored_by_its_line() {
-    assert_eq!(said(&COLORED)[2], "coloring w = c^2 + 1 plot colormap");
+    assert_eq!(said(&COLORED)[2], "coloring w = c^2 + 1");
     let doc = typed(&COLORED);
     let script = to_script(&doc);
     let loaded = load_script(&Document::default(), &script).doc;

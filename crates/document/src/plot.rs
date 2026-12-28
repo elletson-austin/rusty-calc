@@ -671,7 +671,7 @@ impl Plot {
                 let from = &self.solution_of().expect("a Plot with PlotKind::Solution has one").text;
                 format!("{} from {from}", self.text())
             }
-            PlotKind::Domain => format!("{} plot colormap", self.text()),
+            PlotKind::Domain => self.text().to_string(),
             PlotKind::Orbit => {
                 let from = self.orbit_of().expect("a Plot with PlotKind::Orbit has a run").text();
                 format!("{} from {from}", self.text())
