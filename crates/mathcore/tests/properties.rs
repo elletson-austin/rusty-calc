@@ -7146,41 +7146,51 @@ proptest_divided! { 8;
 // Intervals beside roots (c4-solving.md, "Round 35's solve"): sums of absolute values of
 // lines, alone or times a line, against a dense scan of the equation.
 
-proptest! {
-    #[test]
-    fn absolute_values_list_every_solution_once(
-        bends in prop::collection::vec((prop::sample::select(vec![-2i64, -1, 1, 2]), -6i64..7), 1..4),
-        slope in -4i64..5,
-        constant in -8i64..9,
-        factor in prop::option::of(-6i64..7),
-    ) {
-        // every bend and the factor's root are halves, so each lies on the scan's grid
-        let mut sum = format!("{slope}*x + ({constant})/2");
-        for (c, r) in &bends {
+/// slope·x + constant/2 + Σ c·|x − r/2|, times x − s/2 when there is s: every bend and root
+/// of the factor is a half, so each lies on the scan's grid.
+#[derive(Debug, Clone)]
+struct Bent {
+    bends: Vec<(i64, i64)>,
+    slope: i64,
+    constant: i64,
+    factor: Option<i64>,
+}
+
+fn bent() -> impl Strategy<Value = Bent> {
+    let bend = (prop::sample::select(vec![-2i64, -1, 1, 2]), -6i64..7);
+    (prop::collection::vec(bend, 1..4), -4i64..5, -8i64..9, prop::option::of(-6i64..7))
+        .prop_map(|(bends, slope, constant, factor)| Bent { bends, slope, constant, factor })
+}
+
+impl Bent {
+    fn text(&self) -> String {
+        let mut sum = format!("{}*x + ({})/2", self.slope, self.constant);
+        for (c, r) in &self.bends {
             sum = format!("{sum} + ({c})*abs(x - ({r})/2)");
         }
-        let text = match factor {
+        match self.factor {
             Some(s) => format!("({sum})*(x - ({s})/2)"),
             None => sum,
-        };
-        let f = parse(&text).unwrap();
-        let answer = solve_equation(&f, &Expr::int(0), "x");
-        prop_assert!(!matches!(answer, Ok(mathcore::Verdict::CantTell(_))), "{}: {:?}", text, answer);
-        let found = common::solutions(answer, "x");
-        let value = |x: f64| {
-            let linear = slope as f64 * x + constant as f64 / 2.0;
-            let sum: f64 = bends.iter().map(|&(c, r)| c as f64 * (x - r as f64 / 2.0).abs()).sum();
-            let factor = factor.map_or(1.0, |s| x - s as f64 / 2.0);
-            (linear + sum) * factor
-        };
-        let zero = |x: f64| value(x).abs() < 1e-9;
+        }
+    }
+
+    fn at(&self, x: f64) -> f64 {
+        let linear = self.slope as f64 * x + self.constant as f64 / 2.0;
+        let sum: f64 = self.bends.iter().map(|&(c, r)| c as f64 * (x - r as f64 / 2.0).abs()).sum();
+        (linear + sum) * self.factor.map_or(1.0, |s| x - s as f64 / 2.0)
+    }
+
+    /// `found` says each solution in lo ≤ x ≤ hi once, and nothing else there.
+    fn check(&self, found: &mathcore::Solutions, lo: f64, hi: f64) -> Result<(), TestCaseError> {
+        let text = self.text();
+        let zero = |x: f64| self.at(x).abs() < 1e-9 && lo - 1e-9 <= x && x <= hi + 1e-9;
         let number = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
         let roots: Vec<f64> = found.roots.iter().map(number).collect();
-        let spans = common::span_values(&found);
+        let spans = common::span_values(found);
         // how many times the answer says x
         let said = |x: f64| {
             if found.everything.is_some() {
-                return 1;
+                return usize::from(lo - 1e-9 <= x && x <= hi + 1e-9);
             }
             let in_span = found.intervals.iter().zip(&spans).filter(|(span, (lo, hi))| {
                 let at = |end: &Option<mathcore::End>, v: f64| {
@@ -7190,7 +7200,7 @@ proptest! {
             });
             in_span.count() + roots.iter().filter(|r| (**r - x).abs() < 1e-9).count()
         };
-        // twelfths hold every end and every root with a slope up to 4, and more between
+        // sixtieths hold every end, and many roots between
         let points = (-1200..=1200).map(|k| f64::from(k) / 60.0).chain(roots.iter().copied());
         for x in points {
             prop_assert_eq!(said(x), usize::from(zero(x)), "{}: {} at {}", text, found, x);
@@ -7198,13 +7208,64 @@ proptest! {
         // a root off the grid shows as a change of sign
         for k in -1200..1200 {
             let (a, b) = (f64::from(k) / 60.0, f64::from(k + 1) / 60.0);
-            if value(a) * value(b) < 0.0 && !zero(a) && !zero(b) {
-                prop_assert!(roots.iter().any(|r| a < *r && *r < b), "{}: {} misses one by {}", text, found, a);
+            if lo <= a && b <= hi && self.at(a) * self.at(b) < 0.0 && !zero(a) && !zero(b) {
+                prop_assert!(
+                    roots.iter().any(|r| a < *r && *r < b),
+                    "{}: {} misses one by {}",
+                    text,
+                    found,
+                    a
+                );
             }
         }
         // left to right, none touching another or holding a root
         for pair in spans.windows(2) {
             prop_assert!(pair[0].1 <= pair[1].0, "{}: {}", text, found);
+        }
+        Ok(())
+    }
+}
+
+proptest! {
+    #[test]
+    fn absolute_values_list_every_solution_once(equation in bent()) {
+        let text = equation.text();
+        let answer = solve_equation(&parse(&text).unwrap(), &Expr::int(0), "x");
+        prop_assert!(!matches!(answer, Ok(mathcore::Verdict::CantTell(_))), "{}: {:?}", text, answer);
+        equation.check(&common::solutions(answer, "x"), f64::NEG_INFINITY, f64::INFINITY)?;
+    }
+
+    #[test]
+    fn a_range_cuts_spans_and_roots(equation in bent(), lo in -12i64..12, long in 1i64..12) {
+        let text = format!("solve({} = 0, x, ({lo})/2, ({})/2)", equation.text(), lo + long);
+        let answer = mathcore::solve_with(&text, &Definitions::default());
+        let found = common::equation_of(&answer, "x");
+        prop_assert!(found.is_some(), "{}: {:?}", text, answer);
+        equation.check(&found.unwrap(), lo as f64 / 2.0, (lo + long) as f64 / 2.0)?;
+    }
+
+    /// (−1)^(p·x + s) = ±1 is every x where p·x + s is a whole number of that parity.
+    #[test]
+    fn minus_one_to_a_line_has_every_other_whole_number(
+        p in prop::sample::select(vec![-3i64, -2, -1, 1, 2, 3]),
+        s in -5i64..6,
+        odd in any::<bool>(),
+    ) {
+        let t = if odd { -1 } else { 1 };
+        let text = format!("solve((-1)^(({p})*x + ({s})) = {t}, x, -6, 6)");
+        let answer = mathcore::solve_with(&text, &Definitions::default());
+        let found = common::equation_of(&answer, "x").expect("an exact answer");
+        let values: Vec<f64> = found.roots.iter().map(|r| compile(r, &[]).unwrap().eval(&[])).collect();
+        // x = (k − s)/p for each k of the parity
+        let mut expected: Vec<f64> = (-30i64..=30)
+            .filter(|k| (k % 2 != 0) == odd)
+            .map(|k| (k - s) as f64 / p as f64)
+            .filter(|x| x.abs() <= 6.0)
+            .collect();
+        expected.sort_by(f64::total_cmp);
+        prop_assert_eq!(values.len(), expected.len(), "{}: {}", text, found);
+        for (got, want) in values.iter().zip(&expected) {
+            prop_assert!((got - want).abs() < 1e-9, "{}: {}", text, found);
         }
     }
 }
