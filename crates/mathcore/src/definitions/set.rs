@@ -11,12 +11,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::cas::calculus::substitute_all;
 use crate::cas::simplify::simplify;
 use crate::definitions::grid::PointGrid;
+use crate::lang::cause::{Cause, IntegralStop};
 use crate::lang::components::{component_name, rewrite_values, visible_name};
 use crate::lang::error::{MathError, Result};
 use crate::lang::expr::{BinOp, Constant, Expr, MAX_DEPTH, MAX_SIZE, depth, mentions, size};
 use crate::lang::number::Number;
 use crate::lang::tokenizer::{Tok, tokenize_with};
+use crate::lang::verdict::Verdict;
 use crate::matrix::value::Matrix;
+use crate::numeric::bounded::{Estimate, estimate_constant};
 use crate::numeric::compile::{compile, compile_complex};
 use crate::numeric::complex::Complex;
 use crate::types::value::{NumberSet, Shape, Space, Type, set_of};
@@ -25,6 +28,10 @@ use crate::vectors::shaped::Shaped;
 /// A constant's value from its worked-out body: exact when its arithmetic is (`a = 1/3`,
 /// `a = 0.1 + 0.2`), otherwise the approximate value (`a = sqrt(2)`, `a = 2*pi`). A body
 /// that doesn't work out to a finite number is an error.
+///
+/// With a numeric integral in it, the value is the adaptive rule's (`numeric/bounded.rs`), and
+/// an integral that can't tell is the error, with its reason. Its error estimate isn't kept:
+/// what uses the constant takes the value as it is.
 pub(crate) fn constant_value(body: &Expr, text: &str) -> Result<Number> {
     let value = match simplify(body).expr {
         Expr::Num(n) => n,
@@ -39,7 +46,14 @@ pub(crate) fn constant_value(body: &Expr, text: &str) -> Result<Number> {
         | Expr::RootSum { .. }
         | Expr::Sum { .. }
         | Expr::Piecewise { .. }
-        | Expr::Guarded(..) => Number::Approx(compile(body, &[])?.eval(&[])),
+        | Expr::Guarded(..) => {
+            let compiled = compile(body, &[])?;
+            Number::Approx(if compiled.integrates() {
+                integral_value(body, false)?.re
+            } else {
+                compiled.eval(&[])
+            })
+        }
     };
     if !value.to_f64().is_finite() {
         return Err(MathError::new(format!("{text} isn't a number (it works out to {})", value.to_f64())));
@@ -59,7 +73,9 @@ pub(crate) fn constant(body: &Expr, text: &str) -> Result<Resolved> {
         Some(parts) => parts,
         // the body as written, which takes each function's principal branch
         None => {
-            let z = compile_complex(body, &[])?.eval(&[]).without_rounding();
+            let compiled = compile_complex(body, &[])?;
+            let z = if compiled.integrates() { integral_value(body, true)? } else { compiled.eval(&[]) };
+            let z = z.without_rounding();
             [Number::Approx(z.re), Number::Approx(z.im)]
         }
     };
@@ -68,6 +84,30 @@ pub(crate) fn constant(body: &Expr, text: &str) -> Result<Resolved> {
         return Err(MathError::new(format!("{text} isn't a number (it works out to {} + {}i)", z.re, z.im)));
     }
     Ok(if im.to_f64() == 0.0 { Resolved::Constant(re) } else { Resolved::ComplexConstant { re, im } })
+}
+
+/// The value of a constant with a numeric integral in it: the estimate, or why there is
+/// none. Out of the frames of a constant without one.
+#[inline(never)]
+fn integral_value(body: &Expr, complex: bool) -> Result<Complex> {
+    let why = match estimate_constant(body, complex)? {
+        Some(Verdict::Found(found)) => {
+            let Estimate { value, error } = found.value;
+            // 0 to within an error that is itself about 0
+            if value.abs() <= error && error <= 1e-9 {
+                return Ok(Complex::new(0.0, 0.0));
+            }
+            // a value that isn't a number is the caller's to report
+            if error <= 0.05 * value.abs() || !value.abs().is_finite() {
+                return Ok(value);
+            }
+            Cause::NumericIntegral(IntegralStop::NoDigits).to_string()
+        }
+        Some(Verdict::CantTell(why)) => why.cause.to_string(),
+        Some(Verdict::None(proof)) => proof.to_string(),
+        None => unreachable!("the body was compiled and has an integral"),
+    };
+    Err(MathError::new(format!("can't tell: {why}")))
 }
 
 /// `[a, b]` when `expr` is a + b·i by arithmetic alone: numbers and `i`, added, multiplied

@@ -1,7 +1,10 @@
 //! `show` of a value with a numeric integral in it: only the digits its error supports,
 //! marked `≈`, or "can't tell" with why (mathcore's analysis.md).
 
+use document::display::{Display, Worked};
+use document::reading::Line;
 use document::{Document, format_g, vector_rows::show};
+use mathcore::{Expr, Number, Refusal};
 use proptest::prelude::*;
 
 fn said(text: &str) -> String {
@@ -143,5 +146,82 @@ proptest! {
             let exact = exact * f64::from(times);
             prop_assert!(every_digit_is_right(&shown, exact, slack), "{text}: {shown}, exactly {exact}");
         }
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_defined_constant_claims_no_wrong_digit((text, exact, size) in known()) {
+        let line = format!("a = {text}");
+        match column(&[&line]) {
+            Display::Error(why) => prop_assert!(why.starts_with("can't tell: "), "{line}: {why}"),
+            Display::Shown(shown) => match shown.result {
+                Some(Worked::Approximate(Expr::Num(n))) => {
+                    let said = format!("≈ {}", format_g(n.to_f64(), 6));
+                    prop_assert!(
+                        every_digit_is_right(&said, exact, 1e-13 * size),
+                        "{line}: {said}, exactly {exact}"
+                    );
+                }
+                other => prop_assert!(false, "{line}: {other:?}"),
+            },
+            Display::Nothing => prop_assert!(false, "{line} shows nothing"),
+        }
+    }
+}
+
+/// The display column of the last of `lines`.
+fn column(lines: &[&str]) -> Display {
+    let mut doc = Document::default();
+    let mut last = None;
+    for (i, text) in lines.iter().enumerate() {
+        let (next, id) = doc.insert_line(i, Line::new(0, *text, [1.0, 0.0, 0.0]));
+        doc = next;
+        last = Some(id);
+    }
+    doc.display_of(last.expect("a line")).expect("every line has a display").clone()
+}
+
+fn approximately(lines: &[&str], value: f64) {
+    match column(lines) {
+        Display::Shown(shown) => {
+            assert_eq!(
+                shown.result,
+                Some(Worked::Approximate(Expr::Num(Number::Approx(value)))),
+                "{lines:?}"
+            );
+        }
+        other => panic!("{lines:?}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_defined_integral_shows_and_is_used_as_its_value() {
+    let a = "a = integrate(e^(-t^2), t, 0, 1000)";
+    approximately(&[a], 0.886227);
+    let mut doc = Document::default();
+    doc = doc.insert_line(0, Line::new(0, a, [1.0, 0.0, 0.0])).0;
+    for (text, start) in [("a", "approx(0.886226925452"), ("2*a + 1", "approx(2.772453850905")] {
+        let shown = show(&doc, text).value.expect("a value");
+        assert!(shown.starts_with(start), "{text}: {shown}");
+    }
+}
+
+#[test]
+fn the_column_shows_only_the_digits_an_integral_supports() {
+    approximately(&["a = integrate(1/sqrt(abs(t - 0.3)), t, 0, 1)"], 2.7688);
+    approximately(&["integrate(abs(sin(t)), t, 0, 1000)"], 636.4);
+    approximately(&["f(x) = x*integrate(e^(-t^2), t, 0, 1000)", "f(1)"], 0.886227);
+}
+
+#[test]
+fn a_row_whose_integral_cant_tell_says_why() {
+    let why = "can't tell: the numeric integral doesn't settle: its error stays large near 0";
+    assert_eq!(column(&["a = integrate(abs(1/t), t, -1, 2)"]), Display::Error(why.to_string()));
+    match column(&["integrate(abs(1/t), t, -1, 2)"]) {
+        Display::Shown(shown) => {
+            assert!(matches!(shown.result, Some(Worked::Unanswered(Refusal::CantTell(_)))), "{shown:?}");
+        }
+        other => panic!("{other:?}"),
     }
 }

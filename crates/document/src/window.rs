@@ -53,7 +53,8 @@ pub(crate) fn follows_view(display: &Display) -> bool {
             | Worked::Column(_)
             | Worked::Matrix(_)
             | Worked::Eigen(_)
-            | Worked::Unanswered(_),
+            | Worked::Unanswered(_)
+            | Worked::Approximate(_),
         )
         | None => false,
     }

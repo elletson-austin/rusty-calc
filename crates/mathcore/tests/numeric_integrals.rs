@@ -1,7 +1,10 @@
 //! Numeric integrals that know their error (analysis.md): `estimate`, and infinite bounds in
 //! both rules.
 
-use mathcore::{Estimate, Expr, IntegralStop, Number, Var, Verdict, compile, estimate, parse};
+use mathcore::{
+    Definitions, Estimate, Expr, IntegralStop, Number, Var, Verdict, compile, estimate, parse,
+    parse_definition,
+};
 
 const INF: f64 = f64::INFINITY;
 
@@ -141,5 +144,47 @@ fn a_pole_as_a_bound_is_not_infinity() {
     for bound in ["1/0", "-ln(0)", "1/x"] {
         let f = compile(&parse(&format!("integrate(abs(e^(-t)), t, 0, {bound})")).unwrap(), &["x"]).unwrap();
         assert!(f.eval(&[0.0]).is_nan(), "{bound}: {}", f.eval(&[0.0]));
+    }
+}
+
+/// What `a = body` is: the constant's value written out, or why its definition is refused.
+fn defined(body: &str) -> Result<Vec<f64>, String> {
+    let defs = [parse_definition(&format!("a = {body}")).unwrap()];
+    let (defs, problems) = Definitions::resolve_each(&defs);
+    if let Some(problem) = &problems[0] {
+        return Err(format!("{problem:?}"));
+    }
+    if let Some([re, im]) = defs.complex_value("a") {
+        return Ok(vec![re.to_f64(), im.to_f64()]);
+    }
+    match defs.constant("a") {
+        Some(Expr::Num(n)) => Ok(vec![n.to_f64()]),
+        other => panic!("{body}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_defined_integral_stores_the_adaptive_value() {
+    let half_root_pi = std::f64::consts::PI.sqrt() / 2.0;
+    let real = defined("integrate(e^(-t^2), t, 0, 1000)").unwrap();
+    assert!((real[0] - half_root_pi).abs() < 1e-12, "{real:?}");
+    let complex = defined("integrate(e^(-t^2), t, 0, 1000) + i").unwrap();
+    assert!((complex[0] - half_root_pi).abs() < 1e-12 && complex[1] == 1.0, "{complex:?}");
+    // about five digits known: the best value is kept
+    let root = defined("integrate(1/sqrt(abs(t - 0.3)), t, 0, 1)").unwrap();
+    let exact = 2.0 * (0.3f64.sqrt() + 0.7f64.sqrt());
+    assert!((root[0] - exact).abs() < 1e-4, "{root:?}");
+    assert_eq!(defined("integrate(t*abs(t), t, -1, 1)"), Ok(vec![0.0]));
+}
+
+#[test]
+fn a_defined_integral_that_cant_tell_stores_nothing() {
+    for (body, why) in [
+        ("integrate(abs(1/t), t, -1, 2)", "doesn't settle"),
+        ("floor(integrate(abs(t), t, -1, 1))", "can't tell: "),
+        ("integrate(cos(t^2), t, 0, 1000)", "too much work"),
+    ] {
+        let problem = defined(body).expect_err(body);
+        assert!(problem.contains("can't tell: ") && problem.contains(why), "{body}: {problem}");
     }
 }

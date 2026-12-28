@@ -299,7 +299,22 @@ smooth lies under it.
 Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5)` prints
 `inf`, and `integrate(sign(t - 0.50001), t, -1, 2)` prints `nan`: the antiderivative has a /0.
 
-Not covered, outside this step's files: a number **defined** by an integral
-(`a = integrate(e^(-t^2), t, 0, 1000)`, definitions/set.rs) is still the fixed rule's, and
-`show a` prints it as `approx(0.8630713198681627)`; and the display column's six digits of
-a row's constant value (display.rs).
+### A constant defined by an integral
+
+- **The value** of `a = integrate(…)` (real or complex, definitions/set.rs) is the adaptive
+  rule's. "Can't tell" is the definition's error, in the integral's own words, and nothing is
+  stored; nor is a value whose error is over a twentieth of it.
+- **The display column** shows `≈` and the digits the error supports, at most six, for any
+  row whose value has a numeric integral in it, or says why it can't tell.
+- **Work.** A constant and a row's column get 1 million node evaluations, not `show`'s 30
+  million: a slider inside the integral works it out on every drag tick. Measured, release,
+  `k` over 60 values: about 1 ms when it settles easily, up to 46 ms when it can't. So an
+  integral near that limit can be a number to `show` and "too much work" as a constant.
+- **What is still claimed.** A constant is a plain number; its error isn't kept. So `show a`,
+  `show 2*a` and a column row that only uses `a` (`a + 1`) print it as any approximate
+  number, with all its digits, also when only five of them are right
+  (∫₀¹ 1/√|t − 0.3|: `approx(2.7687651172980456)`, the column of `a` itself `≈ 2.7688`).
+
+Not covered: a point's coordinates and a matrix's entries defined by integrals are still the
+fixed rule's (an unsettled coordinate too); so are numeric solve, critical points,
+equilibria and cursor values.

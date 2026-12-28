@@ -3202,3 +3202,24 @@ fn deep_expressions_estimate_their_error_on_a_small_stack() {
         assert!(!said.is_empty());
     }
 }
+
+/// A constant defined by an integral is worked out as a line is typed: at its limits too it
+/// is a number or a reason.
+#[test]
+fn a_constant_defined_by_an_integral_stops_at_its_limits() {
+    for body in [
+        "integrate(1/t, t, -1, 1)",
+        "integrate(sin(1000000000*abs(t)), t, 0, 1)",
+        "sum(integrate(abs(t)^n, t, 0, 1), n, 1, 100000)",
+        "integrate(integrate(integrate(1/(s + t + u), s, -1, 1), t, -1, 1), u, -1, 1)",
+        "integrate(sum(sin(n*t)/n, n, 1, 100000), t, 0, 1) + i",
+    ] {
+        on_small_stack(120, move || {
+            let definition = mathcore::parse_definition(&format!("a = {body}")).unwrap();
+            let (defs, problems) = mathcore::Definitions::resolve_each(&[definition]);
+            assert!(
+                problems[0].is_some() || defs.constant("a").is_some() || defs.complex_value("a").is_some()
+            );
+        });
+    }
+}

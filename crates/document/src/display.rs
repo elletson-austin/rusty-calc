@@ -17,11 +17,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mathcore::{
-    Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK, FoundEquilibria, Matrix, Number,
-    Refusal, Simplified, Solved, Syntax, Tag, Verdict, compile, component_name, eigen_call, expand_calculus,
-    free_vars, is_map, parse_with, range_as_guards, read_syntax, rewrite_values, simplify,
-    simplify_keeping_form, spell_greek, split_tuple,
+    BinOp, Cause, Constant, Definition, Definitions, Eigen, ExactEquilibria, Expr, FIELD_MARK,
+    FoundEquilibria, IntegralStop, Matrix, Number, Refusal, Simplified, Solved, Syntax, Tag, Verdict,
+    compile, component_name, eigen_call, estimate_constant, expand_calculus, free_vars, is_map, mentions,
+    parse_with, range_as_guards, read_syntax, rewrite_values, simplify, simplify_keeping_form, spell_greek,
+    split_tuple,
 };
+
+use crate::actions::{Supported, supported};
 
 use crate::points_list::PointList;
 use crate::reading::{Item, Line, Reading, Shape, region_of, shape_of};
@@ -71,6 +74,9 @@ pub enum Written {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Worked {
     Formula(Expr),
+    /// A value worked out with a numeric integral: written after `≈`, with only the digits
+    /// its error supports (at most six, as a decimal is shown here).
+    Approximate(Expr),
     /// A point's coordinates.
     Tuple(Vec<Expr>),
     /// A vector's, or a vector field's, components: a column (Step 9c).
@@ -400,6 +406,7 @@ fn vectors_as_columns(
         let result = result.map(|worked| match worked {
             Worked::Tuple(parts) => Worked::Column(parts),
             other @ (Worked::Formula(_)
+            | Worked::Approximate(_)
             | Worked::Column(_)
             | Worked::Matrix(_)
             | Worked::Solved(_)
@@ -483,7 +490,39 @@ fn formula_result(text: &str, written: &Written, defs: &Definitions) -> Option<W
     if !has_operation(syntax) {
         return constant_value(text, syntax, defs);
     }
-    worked_out(text, defs).ok().map(|(_, simplified)| Worked::Formula(simplified.to_expr()))
+    worked_out(text, defs).ok().map(|(expr, simplified)| {
+        integral_result(&expr, &simplified).unwrap_or_else(|| Worked::Formula(simplified.to_expr()))
+    })
+}
+
+/// A value with no variables and a numeric integral in it, as `show` would give it but to the
+/// column's six digits: `≈` and what its error supports, or why it can't tell. `None` for
+/// anything else.
+fn integral_result(expr: &Expr, simplified: &Simplified) -> Option<Worked> {
+    if !free_vars(expr).is_empty() || matches!(simplified.expr, Expr::Num(_)) {
+        return None;
+    }
+    let complex = mentions(expr, Constant::I) || mentions(&simplified.expr, Constant::I);
+    let why = match estimate_constant(expr, complex).ok()?? {
+        Verdict::Found(found) => match supported(found.value, 6) {
+            Some(Supported::Digits(re, im)) => return Some(Worked::Approximate(number(&re, &im)?)),
+            Some(Supported::Number(_)) => return None,
+            None => Cause::NumericIntegral(IntegralStop::NoDigits).into(),
+        },
+        Verdict::None(proof) => return Some(Worked::Unanswered(Refusal::None(proof.to_string()))),
+        Verdict::CantTell(why) => why,
+    };
+    Some(Worked::Unanswered(Refusal::CantTell(why)))
+}
+
+/// Two parts, each written as a number, as the expression `a + b*i`.
+fn number(re: &str, im: &str) -> Option<Expr> {
+    let real = |text: &str| text.parse().ok().map(|x| Expr::Num(Number::Approx(x)));
+    if im == "0" {
+        return real(re);
+    }
+    let imaginary = Expr::bin(BinOp::Mul, real(im)?, Expr::Const(Constant::I));
+    if re == "0" { Some(imaginary) } else { Some(Expr::bin(BinOp::Add, real(re)?, imaginary)) }
 }
 
 /// A row with no operation whose value is a constant (`sin(theta)` with `theta = 2`, `a + 1`,
@@ -497,6 +536,9 @@ fn constant_value(text: &str, syntax: &Syntax, defs: &Definitions) -> Option<Wor
     let (expr, simplified) = worked_out(text, defs).ok()?;
     if !free_vars(&expr).is_empty() {
         return None;
+    }
+    if let Some(worked) = integral_result(&expr, &simplified) {
+        return Some(worked);
     }
     let value = simplified.to_expr();
     if matches!(value, Expr::Num(_)) {

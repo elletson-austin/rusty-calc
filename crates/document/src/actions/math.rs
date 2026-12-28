@@ -59,8 +59,9 @@ const CANT_TELL: &str = "can't tell";
 /// `can't tell: …`.
 fn estimated_text(found: Verdict<Estimate>) -> String {
     let why = match found {
-        Verdict::Found(found) => match supported(found.value) {
-            Some(digits) => return digits,
+        Verdict::Found(found) => match supported(found.value, 10) {
+            Some(Supported::Number(value)) => return value,
+            Some(Supported::Digits(re, im)) => return format!("≈ {}", complex_parts(&re, &im)),
             None => Cause::NumericIntegral(IntegralStop::NoDigits).to_string(),
         },
         Verdict::None(proof) => return proof.to_string(),
@@ -69,29 +70,36 @@ fn estimated_text(found: Verdict<Estimate>) -> String {
     format!("{CANT_TELL}: {why}")
 }
 
-/// The digits of an estimate that its error supports; `None` when there are none. A value
-/// that isn't a number is what it always was (`nan`, `inf`).
-fn supported(estimate: Estimate) -> Option<String> {
+/// What an estimate's error leaves of it.
+pub(crate) enum Supported {
+    /// A value that isn't a number: what it always was (`nan`, `inf`), with no mark.
+    Number(String),
+    /// The real and imaginary parts, each with the digits known.
+    Digits(String, String),
+}
+
+/// The digits of an estimate that its error supports, at most `most`; `None` when there are
+/// none.
+pub(crate) fn supported(estimate: Estimate, most: usize) -> Option<Supported> {
     let Estimate { value, error } = estimate;
     if !(value.re.is_finite() && value.im.is_finite()) {
-        return (error == 0.0).then(|| complex_text(value));
+        return (error == 0.0).then(|| Supported::Number(complex_text(value)));
     }
     // a part that is exactly 0 beside one that isn't, and the imaginary part of a real value,
     // were never anything else
     let re = if value.re == 0.0 && value.im != 0.0 {
         Some("0".to_string())
     } else {
-        digits_within(value.re, error)
+        digits_within(value.re, error, most)
     };
-    let im = if value.im == 0.0 { Some("0".to_string()) } else { digits_within(value.im, error) };
-    let (re, im) = (re?, im?);
-    Some(format!("≈ {}", complex_parts(&re, &im)))
+    let im = if value.im == 0.0 { Some("0".to_string()) } else { digits_within(value.im, error, most) };
+    Some(Supported::Digits(re?, im?))
 }
 
-/// `x`, known to within `error`, to the most digits (at most ten) that both ends of the
+/// `x`, known to within `error`, to the most digits (at most `most`) that both ends of the
 /// range round to; `0` when it is that within 1e-9; `None` when not even one is known.
-fn digits_within(x: f64, error: f64) -> Option<String> {
-    let shared = (1..=10).rev().find_map(|digits| {
+fn digits_within(x: f64, error: f64, most: usize) -> Option<String> {
+    let shared = (1..=most).rev().find_map(|digits| {
         let low = format_g(x - error, digits);
         (low == format_g(x + error, digits)).then_some(low)
     });

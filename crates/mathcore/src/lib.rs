@@ -89,7 +89,7 @@ pub use lang::verdict::{
     CantTell, Coverage, Exactness, Found, Methods, NO_REAL_SOLUTIONS, NO_SOLUTIONS, OpenProblem, Proof,
     Reason, Rigour, Stop, Theorem, Verdict,
 };
-pub use numeric::bounded::{Estimate, estimate};
+pub use numeric::bounded::{Estimate, estimate, estimate_constant};
 pub use numeric::compile::{
     Compiled, CompiledComplex, DUAL_COST, MAX_COST, MAX_SUM_TERMS, compile, compile_complex,
 };

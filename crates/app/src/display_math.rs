@@ -25,7 +25,13 @@ pub fn math_of(shown: &Shown) -> Math {
         push(&mut parts, written(side, shown));
     }
     if let Some(result) = &shown.result {
-        push(&mut parts, worked(result, shown));
+        // a numeric integral's value follows `≈`, not `=`
+        if matches!(result, Worked::Approximate(_)) {
+            parts.push(Math::atom(AtomKind::Relation, "≈"));
+            parts.push(worked(result, shown));
+        } else {
+            push(&mut parts, worked(result, shown));
+        }
     }
     Math::row(parts).capped()
 }
@@ -156,7 +162,7 @@ fn written(side: &Written, shown: &Shown) -> Math {
 
 fn worked(result: &Worked, shown: &Shown) -> Math {
     match result {
-        Worked::Formula(expr) => from_expr(expr, &shown.vectors),
+        Worked::Formula(expr) | Worked::Approximate(expr) => from_expr(expr, &shown.vectors),
         Worked::Solved(answer) => crate::solved_math::solved_math(answer, &shown.vectors),
         Worked::Tuple(parts) => Math::tuple(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
         Worked::Column(parts) => Math::column(parts.iter().map(|p| from_expr(p, &shown.vectors)).collect()),
@@ -438,6 +444,12 @@ mod tests {
         let mut out = String::new();
         atoms(math, &mut out);
         out
+    }
+
+    #[test]
+    fn a_numeric_integrals_value_follows_approximately_equals() {
+        let line = math(&["integrate(e^(-t^2), t, 0, 1000)"], 0);
+        assert!(flat(&line).ends_with("\u{2248}0.886227"), "{}", flat(&line));
     }
 
     #[test]

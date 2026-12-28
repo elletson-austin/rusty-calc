@@ -155,6 +155,10 @@ impl CompiledComplex {
         node_cost(self.root())
     }
 
+    pub(crate) fn integrates(&self) -> bool {
+        integral_within(&self.0.root)
+    }
+
     pub(super) fn slot_count(&self) -> usize {
         self.0.slot_count
     }
@@ -387,6 +391,11 @@ impl Compiled {
     /// The tree, with variables as slots (inputs first, in order).
     pub(crate) fn root(&self) -> &Node {
         &self.root
+    }
+
+    /// Whether it has a numeric integral in it, so its value is only known to within an error.
+    pub(crate) fn integrates(&self) -> bool {
+        integral_within(&self.root)
     }
 
     /// How many nodes one `eval` visits: a measure of how slow it is.

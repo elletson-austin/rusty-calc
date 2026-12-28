@@ -24,6 +24,10 @@ use crate::numeric::scalar::Scalar;
 /// nodes; an integral inside counts its own samples).
 const BUDGET: f64 = 30_000_000.0;
 
+/// The same for a value that is worked out again on every change: a constant's, which a
+/// slider inside it moves, and a row's in the display column.
+const CONSTANT_BUDGET: f64 = 1_000_000.0;
+
 /// The relative error of the special functions (special.rs: 1e-13).
 const SPECIAL: f64 = 2e-13;
 
@@ -39,18 +43,28 @@ pub struct Estimate {
 /// `None` when it has none, and is worked out as any other number. `complex` as for
 /// `compile_complex`. Its errors are `compile`'s.
 pub fn estimate(expr: &Expr, complex: bool) -> Result<Option<Verdict<Estimate>>> {
+    estimate_within(expr, complex, BUDGET)
+}
+
+/// `estimate` with a constant's work limit (definitions/set.rs): quick enough to be worked
+/// out again as a slider moves, or as a line is typed.
+pub fn estimate_constant(expr: &Expr, complex: bool) -> Result<Option<Verdict<Estimate>>> {
+    estimate_within(expr, complex, CONSTANT_BUDGET)
+}
+
+fn estimate_within(expr: &Expr, complex: bool, budget: f64) -> Result<Option<Verdict<Estimate>>> {
     // one input that nothing names: slot 0, where the work left and the first stop are kept
     let inputs = [""];
     Ok(if complex {
         let compiled = compile_complex(expr, &inputs)?;
-        run::<Complex>(compiled.root(), compiled.slot_count())
+        run::<Complex>(compiled.root(), compiled.slot_count(), budget)
     } else {
         let compiled = compile(expr, &inputs)?;
-        run::<f64>(compiled.root(), compiled.slot_count)
+        run::<f64>(compiled.root(), compiled.slot_count, budget)
     })
 }
 
-fn run<V: Plain>(root: &Node, slot_count: usize) -> Option<Verdict<Estimate>>
+fn run<V: Plain>(root: &Node, slot_count: usize, budget: f64) -> Option<Verdict<Estimate>>
 where
     Bounded<V>: Evaluate,
 {
@@ -58,7 +72,7 @@ where
         return None;
     }
     let mut slots = vec![Bounded::<V>::constant(0.0); slot_count];
-    slots[0] = Bounded::constant(BUDGET);
+    slots[0] = Bounded::constant(budget);
     slots[0].error = 0.0; // how many integrals are around the one being worked out
     let result = eval_node(root, &mut slots);
     let value = result.value.complex();
