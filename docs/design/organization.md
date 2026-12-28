@@ -1109,6 +1109,19 @@ widgets and viewport, typeset. **Found** (test ignored in `app/tests/mutants_tex
 `syntax::word` leaves the second of two run-together names uncolored (`xy`, `xsin(x)`),
 because the tokenizer's implicit `*` shares its position.
 
+**O8j round 35 as built (2026-12-28).** The four render files no mutation run had covered,
+tests only (`crates/render/tests/mutants_{regions,readout,curves,extrema}.rs`, 43 tests).
+Checked by changing the source by hand, one change at a time (`cargo mutants` isn't installed
+here): all 60 changes tried fail a test (curves 14, readout 18, regions 15, extrema 13);
+`regions.rs`'s `search_ranges` is held by the extrema tests, through the ranges its note
+prints. Left, as equivalent or out of a test's reach: `restricted`'s grid and dot arms (no
+restricted plot makes them); `crossing`'s range check (m ≤ 0 at one end and > 0 at the other
+keeps t in 0..1); the outline's NaN branch (m is never NaN) and `clip_triangle`'s shortcut
+for a triangle wholly inside; a cut vertex's normal (its edge's first end: any end would
+do); `value_between`'s equal times and non-finite height (a solution's times rise, its
+points are finite); the readout keys of kinds that never read a value; the search errors
+`extrema_mesh` passes on (ranges no view gives). Nothing found wrong.
+
 **O8j typeset as built (2026-12-23).** Tests only (`crates/typeset/tests/mutants_layout.rs`,
 `layout_numbers.txt`, `mutants_caps.rs`). The layout's numbers are held whole: every glyph,
 rule and stroke of 39 displays, with metrics in which each character has its own size. The
