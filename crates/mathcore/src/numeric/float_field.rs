@@ -74,7 +74,9 @@ mod tests {
     fn old_inverse(a: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
         let n = a.len();
         let mut m: Vec<Vec<f64>> = (0..n)
-            .map(|i| (0..2 * n).map(|j| if j < n { a[i][j] } else { f64::from(u8::from(j - n == i)) }).collect())
+            .map(|i| {
+                (0..2 * n).map(|j| if j < n { a[i][j] } else { f64::from(u8::from(j - n == i)) }).collect()
+            })
             .collect();
         for column in 0..n {
             let pivot = (column..n).max_by(|&i, &j| m[i][column].abs().total_cmp(&m[j][column].abs()))?;
@@ -118,8 +120,8 @@ mod tests {
     /// Up to 6 × 6, the last row sometimes a multiple of the first.
     fn square() -> impl Strategy<Value = Vec<Vec<f64>>> {
         (0usize..=6).prop_flat_map(|n| {
-            (prop::collection::vec(prop::collection::vec(entry(), n), n), prop::option::of(-3i32..=3)).prop_map(
-                |(mut m, times)| {
+            (prop::collection::vec(prop::collection::vec(entry(), n), n), prop::option::of(-3i32..=3))
+                .prop_map(|(mut m, times)| {
                     if let Some(k) = times
                         && m.len() > 1
                     {
@@ -127,8 +129,7 @@ mod tests {
                         *m.last_mut().expect("two rows or more") = row;
                     }
                     m
-                },
-            )
+                })
         })
     }
 

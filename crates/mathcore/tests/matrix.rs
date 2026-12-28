@@ -532,4 +532,3 @@ proptest::proptest! {
         proptest::prop_assert_eq!(m("A*inverse(A)", &d), identity(n));
     }
 }
-

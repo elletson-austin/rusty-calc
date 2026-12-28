@@ -44,7 +44,7 @@ use crate::definitions::set::Definitions;
 use crate::exact::Rational;
 use crate::lang::cause::Cause;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Expr, free_vars, size};
+use crate::lang::expr::{BinOp, Condition, Expr, Func, free_vars, size};
 use crate::lang::number::Number;
 use crate::lang::verdict::{Coverage, Exactness, Found, Stop, Stopped, Verdict};
 use crate::matrix::eigen::vectors::Factors;
@@ -308,30 +308,54 @@ fn adjugate_of(matrix: &Matrix, name: &str) -> Result<Vec<Vec<Expr>>> {
 fn by_adjugate(adjugate: &[Vec<Expr>], value: &Expr) -> Stopped<Vec<Vec<Expr>>> {
     let columns: Vec<Vec<Expr>> =
         (0..adjugate.len()).map(|j| adjugate.iter().map(|row| row[j].clone()).collect()).collect();
-    let Some(vector) = simplest(&columns, value)? else {
+    let Some(vector) = simplest(&columns, value, Squares::Kept)? else {
         return Err(Cause::RepeatedEigenvalueNotRational.into());
     };
     Ok(vec![vector])
 }
 
+/// Whether an entry with a cos² is also tried written with the double angle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Squares {
+    Kept,
+    AlsoHalved,
+}
+
 /// The shortest of `columns`, vectors in λ, with `value` put in for it (those that become all
 /// 0 left out), signed so that its first nonzero entry is positive where they are numbers.
-fn simplest(columns: &[Vec<Expr>], value: &Expr) -> Stopped<Option<Vec<Expr>>> {
-    let mut best: Option<(usize, Vec<Expr>)> = None;
+/// With `Squares::AlsoHalved`, each is also tried with cos²φ written (1 + cos 2φ)/2 in the
+/// entries that get shorter so (M2); a tie keeps the entries as they were.
+fn simplest(columns: &[Vec<Expr>], value: &Expr, squares: Squares) -> Stopped<Option<Vec<Expr>>> {
+    let mut all = Vec::with_capacity(columns.len());
     for column in columns {
         let mut put = Vec::with_capacity(column.len());
         for entry in column {
             put.push(settled(substitute(entry, LAMBDA, value)?)?);
         }
-        if put.iter().all(is_zero) {
-            continue;
-        }
-        let cost: usize = put.iter().map(size).sum();
-        if best.as_ref().is_none_or(|(least, _)| cost < *least) {
-            best = Some((cost, put));
+        if !put.iter().all(is_zero) {
+            all.push(put);
         }
     }
-    let Some((_, mut vector)) = best else { return Ok(None) };
+    if squares == Squares::AlsoHalved {
+        // after every column as it was, so that only a shorter one is taken instead
+        for at in 0..all.len() {
+            let mut other = all[at].clone();
+            for entry in &mut other {
+                let halved = halved_squares(entry);
+                if halved != *entry {
+                    let halved = settled(halved)?;
+                    if size(&halved) < size(entry) {
+                        *entry = halved;
+                    }
+                }
+            }
+            all.push(other);
+        }
+    }
+    // the first of the shortest
+    let Some(mut vector) = all.into_iter().min_by_key(|v| v.iter().map(size).sum::<usize>()) else {
+        return Ok(None);
+    };
     let numbers: Option<Vec<f64>> =
         vector.iter().map(|e| compile(e, &[]).ok().map(|c| c.eval(&[]))).collect();
     if let Some(first) = numbers.and_then(|n| n.into_iter().find(|v| v.abs() > 1e-12))
@@ -340,6 +364,35 @@ fn simplest(columns: &[Vec<Expr>], value: &Expr) -> Stopped<Option<Vec<Expr>>> {
         vector = vector.into_iter().map(|e| settled(Expr::negate(e))).collect::<Result<_>>()?;
     }
     Ok(Some(vector))
+}
+
+/// `e`, a polynomial in cosines as an eigenvector's entry is, with every cos²φ written
+/// (1 + cos 2φ)/2.
+fn halved_squares(e: &Expr) -> Expr {
+    match e {
+        Expr::Bin(BinOp::Pow, base, exponent) => match &**base {
+            Expr::Call(Func::Cos, angle) if **exponent == Expr::int(2) => {
+                let twice = Expr::bin(BinOp::Mul, Expr::int(2), (**angle).clone());
+                let top = Expr::bin(BinOp::Add, Expr::int(1), Expr::call(Func::Cos, twice));
+                Expr::bin(BinOp::Div, top, Expr::int(2))
+            }
+            _other => e.clone(),
+        },
+        Expr::Bin(op, a, b) => Expr::bin(*op, halved_squares(a), halved_squares(b)),
+        Expr::Neg(a) => Expr::negate(halved_squares(a)),
+        // a cosine's square isn't inside these: its angle holds numbers alone
+        Expr::Num(_)
+        | Expr::Const(_)
+        | Expr::Var(_)
+        | Expr::Call(..)
+        | Expr::Call2(..)
+        | Expr::Diff(..)
+        | Expr::Integrate { .. }
+        | Expr::RootSum { .. }
+        | Expr::Sum { .. }
+        | Expr::Piecewise { .. }
+        | Expr::Guarded(..) => e.clone(),
+    }
 }
 
 fn is_zero(e: &Expr) -> bool {

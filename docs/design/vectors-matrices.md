@@ -284,13 +284,38 @@ rationals (`matrix/eigen/vectors.rs`):
   intervals can't prove nonzero at it; if two parts stay open, `eigen` can't tell.
 - **Decimals** beside long eigenvalues, as `solve` has (`Eigen::decimal_of`).
 - **Not the existing fields:** `risch/extension.rs` needs p irreducible, and `linear.rs`'s
-  elimination can't split p; both are why the elimination is written here.
+  elimination couldn't split p; the elimination was written here until `FieldMatrix` (below).
 
 **Found:** a cubic's vector entries are long (`28*cos(…)^2/9 - …`): λ² isn't reduced by the
 formula's identities. With entries near 10⁷, `Eigen::lines` adds up terms near 10¹⁴, so a
 direction for drawing can be off by a fraction of a percent.
 
 **Leaves:** a quartic or higher factor with no exact roots stays "not solved exactly".
+
+## `FieldMatrix<K>` and the double angle, as built (round 35, 2026-12-28)
+
+- **One elimination over a field:** `cas/field_matrix.rs`, `FieldMatrix<K: Field>`, replaces the
+  four written before: `linear::reduce`/`nullspace` and `gauss_jordan` (fractions, primes), the
+  eigenvectors' kernel modulo a factor (`Residue` in `eigen/vectors.rs`), and `inverse` in
+  `numeric/measured.rs` (`impl Field for f64` and the largest pivot: `numeric/float_field.rs`).
+  Methods `reduced`, `determinant`, `inverse`, `rank`, `null_space`, `solve`: each has a caller.
+  The caller's pivot choice may hand back the inverse it worked out, so the residues' costs no
+  second Euclid. `Stuck::Divisor` names the number that couldn't be divided by.
+  `fraction_free.rs` stays for letters and roots. The old eliminations are kept in tests as the
+  reference.
+- **Matrices of fractions** take `det`, `inverse`, `rref`, `rank` from it, `fraction_free` on
+  overflow. 2 to 4 times faster (n ≤ 6).
+- **`inverse` of 7×7 and 8×8 matrices of fractions now answers** (the user, 2026-12-28): [A | I]
+  no longer has to fit 13 columns. With a letter or a root it still says so. `eigen`'s null
+  space for a fraction eigenvalue was not in M1's table and stays `fraction_free`'s.
+- **Times:** fractions, primes and residues as before or faster. Floats are 1.3 to 1.4 times
+  slower a call (3×3: 0.26 → 0.33 µs; 6×6: 0.60 → 0.77 µs), the checked arithmetic; accepted,
+  since a whole measured search takes the same time (13.3 ms, 3.3 ms and 7.3 ms for three,
+  before and after).
+- **Double angle (M2):** for a root of a cubic, an entry with cos²φ is also written with
+  (1 + cos 2φ)/2, entry by entry, and taken only where shorter. [[2,1,0],[1,2,1],[0,1,3]] gets
+  shorter vectors for two of its roots. An entry whose cos² is inside an unexpanded square,
+  `(2*cos(…)*sqrt(7) + 1)^2/9 - 1`, is left as it is.
 
 ## Division by zero (U bundle, 2026-12-05)
 

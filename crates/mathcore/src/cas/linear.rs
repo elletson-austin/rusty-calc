@@ -291,10 +291,7 @@ mod tests {
 
     fn square() -> impl Strategy<Value = (Rows<Rational>, Vec<Rational>)> {
         (0usize..=7).prop_flat_map(|n| {
-            (
-                prop::collection::vec(prop::collection::vec(entry(), n), n),
-                prop::collection::vec(entry(), n),
-            )
+            (prop::collection::vec(prop::collection::vec(entry(), n), n), prop::collection::vec(entry(), n))
         })
     }
 
@@ -356,4 +353,3 @@ mod tests {
         assert_eq!(solve_linear(&upper, &rhs), None);
     }
 }
-

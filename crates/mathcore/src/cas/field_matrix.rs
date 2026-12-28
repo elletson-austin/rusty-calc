@@ -166,10 +166,7 @@ impl<K: Field> FieldMatrix<K> {
     }
 
     /// The determinant of a square matrix.
-    pub(crate) fn determinant(
-        self,
-        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
-    ) -> Result<K, Stuck<K>> {
+    pub(crate) fn determinant(self, choose: impl FnMut(&Column<'_, K>) -> Pivot<K>) -> Result<K, Stuck<K>> {
         assert_eq!(self.rows.len(), self.width, "a determinant is of a square matrix");
         let (width, one) = (self.width, self.one.clone());
         let Some(echelon) = self.eliminate(width, choose, Need::Every)? else { return Ok(one.zero()) };

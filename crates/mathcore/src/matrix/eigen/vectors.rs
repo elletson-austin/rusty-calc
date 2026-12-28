@@ -29,7 +29,7 @@ use crate::lang::cause::Cause;
 use crate::lang::error::Result;
 use crate::lang::expr::Expr;
 use crate::lang::verdict::Stopped;
-use crate::matrix::eigen::{LAMBDA, adjugate_of, simplest, too_big};
+use crate::matrix::eigen::{LAMBDA, Squares, adjugate_of, simplest, too_big};
 use crate::matrix::value::Matrix;
 
 /// A vector of numbers modulo a factor: each entry a polynomial in λ of lower degree.
@@ -102,8 +102,11 @@ impl<'a> Factors<'a> {
                     }
                 }
             }
-            let basis = self.pieces[at].basis.as_deref().unwrap_or_default();
-            return basis.iter().map(|ways| chosen(ways, value)).collect();
+            let piece = &self.pieces[at];
+            // a cubic's roots are cosines where all three are real: λ² is then a cos²
+            let squares = if piece.f.degree() == Some(3) { Squares::AlsoHalved } else { Squares::Kept };
+            let basis = piece.basis.as_deref().unwrap_or_default();
+            return basis.iter().map(|ways| chosen(ways, value, squares)).collect();
         }
         unreachable!("a factor splits at most once for each degree")
     }
@@ -175,10 +178,10 @@ fn expression(p: &Poly) -> Stopped<Expr> {
 }
 
 /// The shortest of the `ways` of writing one eigenvector, once the eigenvalue is put in.
-fn chosen(ways: &[Vector], value: &Expr) -> Stopped<Vec<Expr>> {
+fn chosen(ways: &[Vector], value: &Expr, squares: Squares) -> Stopped<Vec<Expr>> {
     let columns: Vec<Vec<Expr>> =
         ways.iter().map(|way| way.iter().map(expression).collect()).collect::<Stopped<_>>()?;
-    simplest(&columns, value)?.ok_or_else(too_big)
+    simplest(&columns, value, squares)?.ok_or_else(too_big)
 }
 
 /// How long the coefficients of `v` are, written out.
@@ -296,7 +299,8 @@ fn pivot<'a>(column: &Column<'_, Residue<'a>>) -> Pivot<Residue<'a>> {
     if let Some((row, number)) = column.candidates().find(|(_, e)| e.value.degree() == Some(0)) {
         return Pivot { row, inverse: number.inverted() };
     }
-    let invertible = column.candidates().find_map(|(row, e)| Some(Pivot { row, inverse: Some(e.inverted()?) }));
+    let invertible =
+        column.candidates().find_map(|(row, e)| Some(Pivot { row, inverse: Some(e.inverted()?) }));
     invertible.unwrap_or_else(|| {
         let (row, _) = column.candidates().last().expect("a column to pivot in has candidates");
         Pivot { row, inverse: None }
@@ -452,10 +456,7 @@ mod tests {
         }
         let mut order: Vec<usize> = order.iter().copied().filter(|&i| i < n).collect();
         order.truncate(n);
-        order
-            .iter()
-            .map(|&i| order.iter().map(|&j| Rational::integer(m[i][j])).collect())
-            .collect()
+        order.iter().map(|&i| order.iter().map(|&j| Rational::integer(m[i][j])).collect()).collect()
     }
 
     proptest! {
@@ -521,4 +522,3 @@ mod tests {
         assert_eq!(found, Gave::TooBig);
     }
 }
-
