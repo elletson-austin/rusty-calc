@@ -119,14 +119,13 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Option<Solutions>> 
         }
     }
     // one span alone can stay under its comparison and the range, undecided as they are
-    match spans.as_slice() {
-        [span] if s.roots.is_empty() => {
-            let x = s.unknown.clone();
-            s.everything = Some(vec![span.condition(&x), between(Expr::var(&x), range)]);
-            Ok(Some(s))
-        }
-        _ => Ok(None),
+    let [span] = spans.as_slice() else { return Ok(None) };
+    if !s.roots.is_empty() {
+        return Ok(None);
     }
+    let x = s.unknown.clone();
+    s.everything = Some(vec![span.condition(&x), between(Expr::var(&x), range)]);
+    Ok(Some(s))
 }
 
 /// The part of `span` in the range, ends counting; the outer `None` when that isn't decided.
