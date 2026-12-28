@@ -50,7 +50,7 @@ pub use definite::definite;
 use one_base::{cbrt_power_rule, linear_root, one_base};
 use radicals::{Rationalized, over_an_even_quadratic, root_of_opposite_lines, roots_of_a_quotient};
 pub use steps::Step;
-use substitution::{candidates, replace, vanishes_somewhere, written_in};
+use substitution::replace;
 use trig_rational::trig_rational;
 use trig_substitution::trig_substitution;
 pub(crate) use zero_divisor::not_divided_by_zero;
@@ -413,36 +413,6 @@ impl Integrator {
             return None; // nothing to split: the table or `quadratic` would have taken it
         }
         Some((self.integrate(&split, x)?, Step::PartialFractions))
-    }
-
-    /// Derivative-divides: for a subexpression u, if the integrand over u′ is a function of
-    /// u alone, integrate that in u and put u back.
-    fn substitution(&mut self, whole: &Expr, x: &str) -> Option<(Expr, Step)> {
-        let mut taken = free_vars(whole);
-        taken.insert(x.to_string());
-        let t = fresh_name(&taken).ok()?;
-        for u in candidates(whole, x).into_iter().take(MAX_SUBSTITUTIONS) {
-            let du = diff(&u, x).ok()?;
-            // never divide by a u′ that's 0, everywhere or on an interval
-            if vanishes_somewhere(&du) {
-                continue;
-            }
-            self.substitution_work = self.substitution_work.checked_sub(size(whole) + size(&du))?;
-            // a root is named t before simplifying: its square would simplify to what's
-            // under it, which is no longer written in u
-            let name = Expr::Var(t.clone());
-            let (top, bottom) = if is_root(&u) {
-                (replace(whole, &u, &name), replace(&du, &u, &name))
-            } else {
-                (whole.clone(), du.clone())
-            };
-            let over = simplify(&Expr::bin(BinOp::Div, top, bottom)).expr;
-            let Some(in_t) = written_in(&over, &u, &du, &name, x) else { continue };
-            let Some(found) = self.integrate_or_risch(&in_t, t.as_str()) else { continue };
-            let back = substitute(&found, t.as_str(), &u).ok()?;
-            return Some((back, Step::Substitution { u }));
-        }
-        None
     }
 
     /// By parts. Tabular for a polynomial P times eˣ, aˣ, sin, cos, sinh or cosh of a linear

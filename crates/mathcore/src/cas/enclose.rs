@@ -11,6 +11,7 @@
 //! definite integral (C3, decision 5).
 
 mod inside;
+mod settled;
 mod tape;
 
 use std::cmp::Ordering;
@@ -114,12 +115,20 @@ pub(crate) fn is_defined(e: &Expr) -> bool {
 pub(crate) fn holds_between(conditions: &[Condition], t: &str, lo: &Expr, hi: &Expr) -> bool {
     conditions.iter().all(|c| {
         let costly = c.exprs().into_iter().chain([lo, hi]).any(|e| series(e) > MAX_SERIES);
-        !costly
-            && (LEVELS.iter().any(|&bits| {
-                let p = Precision::new(bits);
-                range_of(lo, hi, p).is_some_and(|range| holds_on(c, p, Some((t, &range))))
-            }) || holds_by_roots(c, t, lo, hi))
+        !costly && (holds_at_some_level(c, t, lo, hi) || holds_by_roots(c, t, lo, hi))
     })
+}
+
+/// `holds_on` at one of `LEVELS`. After the second, the finer ones are tried only where they
+/// could differ (`settled`): most conditions that fail are wrong by a wide margin, and the
+/// two finest levels cost most of the time.
+fn holds_at_some_level(c: &Condition, t: &str, lo: &Expr, hi: &Expr) -> bool {
+    let holds = |bits: &u64| {
+        let p = Precision::new(*bits);
+        range_of(lo, hi, p).is_some_and(|range| holds_on(c, p, Some((t, &range))))
+    };
+    let (first, finer) = LEVELS.split_at(2);
+    first.iter().any(holds) || !settled::settled(c, t, lo, hi) && finer.iter().any(holds)
 }
 
 /// The interval of `e` with the variable `t` standing for all of `range`: every value `e`
@@ -239,13 +248,16 @@ fn value(e: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
 }
 
 fn binary(op: BinOp, a: &Expr, b: &Expr, p: Precision, env: Env) -> Result<Interval, Fail> {
-    let (a, b) = (value(a, p, env)?, value(b, p, env)?);
+    arithmetic(op, &value(a, p, env)?, &value(b, p, env)?, p)
+}
+
+fn arithmetic(op: BinOp, a: &Interval, b: &Interval, p: Precision) -> Result<Interval, Fail> {
     match op {
-        BinOp::Add => maybe(p.add(&a, &b)),
-        BinOp::Sub => maybe(p.sub(&a, &b)),
-        BinOp::Mul => maybe(p.mul(&a, &b)),
-        BinOp::Div => maybe(p.div(&a, &b)),
-        BinOp::Pow => power(&a, &b, p),
+        BinOp::Add => maybe(p.add(a, b)),
+        BinOp::Sub => maybe(p.sub(a, b)),
+        BinOp::Mul => maybe(p.mul(a, b)),
+        BinOp::Div => maybe(p.div(a, b)),
+        BinOp::Pow => power(a, b, p),
     }
 }
 

@@ -2,6 +2,50 @@
 
 use super::*;
 
+impl Integrator {
+    /// Derivative-divides: for a subexpression u, if the integrand over u′ is a function of
+    /// u alone, integrate that in u and put u back.
+    pub(super) fn substitution(&mut self, whole: &Expr, x: &str) -> Option<(Expr, Step)> {
+        let mut taken = free_vars(whole);
+        taken.insert(x.to_string());
+        let t = fresh_name(&taken).ok()?;
+        for u in candidates(whole, x).into_iter().take(MAX_SUBSTITUTIONS) {
+            let du = diff(&u, x).ok()?;
+            if matches!(&du, Expr::Num(n) if n.is_int(0)) {
+                continue;
+            }
+            let cost = size(whole) + size(&du);
+            let Some(left) = self.substitution_work.checked_sub(cost) else {
+                if vanishes_somewhere(&du) {
+                    continue;
+                }
+                return None;
+            };
+            self.substitution_work = left;
+            // a root is named t before simplifying: its square would simplify to what's
+            // under it, which is no longer written in u
+            let name = Expr::Var(t.clone());
+            let (top, bottom) = if is_root(&u) {
+                (replace(whole, &u, &name), replace(&du, &u, &name))
+            } else {
+                (whole.clone(), du.clone())
+            };
+            let over = simplify(&Expr::bin(BinOp::Div, top, bottom)).expr;
+            let Some(in_t) = written_in(&over, &u, &du, &name, x) else { continue };
+            // never divide by a u′ that's 0, everywhere or on an interval. Asked only of a u
+            // that would be used: it simplifies u′ once more, which is as dear as the try
+            if vanishes_somewhere(&du) {
+                self.substitution_work += cost;
+                continue;
+            }
+            let Some(found) = self.integrate_or_risch(&in_t, t.as_str()) else { continue };
+            let back = substitute(&found, t.as_str(), &u).ok()?;
+            return Some((back, Step::Substitution { u }));
+        }
+        None
+    }
+}
+
 /// Subexpressions of `e` that depend on x and aren't x, as u-substitution's candidates:
 /// arguments of functions, bases and exponents of powers, and whole sums; after those,
 /// powers of a constant (u = 2ˣ in 1/((2ˣ)² + 1), where a canonical form has 2^(2x)). Not of

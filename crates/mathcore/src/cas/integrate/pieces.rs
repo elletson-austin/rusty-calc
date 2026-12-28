@@ -78,11 +78,11 @@ pub(super) fn split(
     } else {
         own
     };
-    let range = hull(lo, hi);
+    let range = Range::between(lo, hi);
     let split_at: Vec<Need> = conditions_of(f)?.iter().flat_map(needs).collect();
     let mut candidates = Vec::new();
     for need in &split_at {
-        zeros(&need.d, t, range.as_ref(), &mut candidates);
+        zeros(&need.d, t, &range, &mut candidates)?;
     }
     step_points(f, t, lo, hi, &mut candidates)?;
     let outer = inside_in_order(candidates, lo, hi, way)?;
@@ -109,10 +109,10 @@ pub(super) fn split(
         };
         // what F asks and f does too is split at already (cos x ≠ 0 for ln|cos x|)
         let conditions = conditions_of(&without_root_sums(unguarded))?;
-        let range = hull(a, b);
+        let range = Range::between(a, b);
         for need in conditions.iter().flat_map(needs) {
             if !split_at.iter().any(|known| known.same(&need)) {
-                zeros(&need.d, t, range.as_ref(), &mut inner);
+                zeros(&need.d, t, &range, &mut inner)?;
             }
         }
         for sub in inside_in_order(inner, a, b, way)?.windows(2) {
@@ -216,57 +216,86 @@ fn order(a: &Expr, b: &Expr) -> Option<Ordering> {
     enclose::sign(&difference)
 }
 
+/// A point, and an interval around it where it has one: read once, since most pairs of points
+/// are told apart by theirs, and simplifying a − b is the dear way.
+struct Point {
+    at: Expr,
+    around: Option<Interval>,
+}
+
+impl Point {
+    fn new(at: Expr) -> Point {
+        let cheap = infinite_bound(&at).is_none() && enclose::series(&at) <= enclose::MAX_SERIES;
+        let nowhere = Interval::point(Rational::ZERO);
+        let around = cheap.then(|| enclose::over(&at, Precision::new(32), "", &nowhere).ok()).flatten();
+        Point { at, around }
+    }
+
+    fn against(&self, other: &Point) -> Option<Ordering> {
+        match (&self.around, &other.around) {
+            (Some(x), Some(y)) if x.hi() < y.lo() => Some(Ordering::Less),
+            (Some(x), Some(y)) if y.hi() < x.lo() => Some(Ordering::Greater),
+            (Some(_) | None, Some(_) | None) => order(&self.at, &other.at),
+        }
+    }
+}
+
 /// lo, the candidates strictly between lo and hi from lo to hi (each once), hi. `None` when
 /// one can't be placed, or there are too many.
 fn inside_in_order(candidates: Vec<Expr>, lo: &Expr, hi: &Expr, way: Ordering) -> Option<Vec<Expr>> {
-    let mut points: Vec<Expr> = vec![lo.clone()];
-    let mut placed = 1;
+    let (lo, hi) = (Point::new(lo.clone()), Point::new(hi.clone()));
+    let mut points: Vec<Point> = Vec::new();
     'next: for p in candidates {
         // not a real number (ln of a negative root): no point
-        if mentions(&p, Constant::I) || !enclose::is_defined(&p) {
+        if mentions(&p, Constant::I) {
+            continue;
+        }
+        let p = Point::new(p);
+        if p.around.is_none() && !enclose::is_defined(&p.at) {
             continue;
         }
         // `way` is lo against hi: a point between is on hi's side of lo and lo's of hi
-        let (from_lo, from_hi) = (order(&p, lo)?, order(&p, hi)?);
+        let (from_lo, from_hi) = (p.against(&lo)?, p.against(&hi)?);
         if from_lo != way.reverse() || from_hi != way {
             continue;
         }
-        let mut at = 1;
-        while at < placed {
-            match order(&p, &points[at])? {
+        let mut at = 0;
+        while at < points.len() {
+            match p.against(&points[at])? {
                 Ordering::Equal => continue 'next,
                 side @ (Ordering::Less | Ordering::Greater) if side == way => break,
                 Ordering::Less | Ordering::Greater => at += 1,
             }
         }
         points.insert(at, p);
-        placed += 1;
-        if placed > MAX_POINTS {
+        // lo counts among them
+        if points.len() >= MAX_POINTS {
             return None;
         }
     }
-    points.push(hi.clone());
-    Some(points)
+    let between = points.into_iter().map(|p| p.at);
+    Some(std::iter::once(lo.at).chain(between).chain([hi.at]).collect())
 }
 
 /// Candidates for the zeros of `d`: of each factor, of a polynomial's factors of degree 1
 /// and 2, and where t is written once, what undoing gives. Bounded by the tree and by
-/// `MAX_POINTS`.
-fn zeros(d: &Expr, t: &str, range: Option<&Interval>, found: &mut Vec<Expr>) {
+/// `MAX_POINTS`: `None` when a periodic family alone has more than that in the range.
+fn zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
     if !depends_on(d, t) || found.len() > 4 * MAX_POINTS {
-        return;
+        return Some(());
     }
     match d {
         Expr::Neg(u) | Expr::Call(Func::Abs | Func::Sqrt | Func::Cbrt, u) => zeros(u, t, range, found),
         Expr::Bin(BinOp::Mul | BinOp::Div, a, b) => {
-            zeros(a, t, range, found);
-            zeros(b, t, range, found);
+            zeros(a, t, range, found)?;
+            zeros(b, t, range, found)
         }
         Expr::Bin(BinOp::Pow, u, r) if !depends_on(r, t) => zeros(u, t, range, found),
         other => {
             if !polynomial_zeros(other, t, found) && size(other) <= MAX_SOLVED {
-                solved_zeros(other, t, range, found);
+                solved_zeros(other, t, range, found)?;
             }
+            Some(())
         }
     }
 }
@@ -301,50 +330,118 @@ fn quadratic_roots(a: &Rational, b: &Rational, c: &Rational) -> Option<[Expr; 2]
 
 /// d = 0 by undoing (`isolate`), a periodic family's members near 0; else d linear in t
 /// with a constant slope (t − π is written once, 2t − πt isn't).
-fn solved_zeros(d: &Expr, t: &str, range: Option<&Interval>, found: &mut Vec<Expr>) {
+fn solved_zeros(d: &Expr, t: &str, range: &Range, found: &mut Vec<Expr>) -> Option<()> {
     let tidy = |e: Expr| simplify(&e).to_expr();
     if let Ok(Some(solved)) = isolate(d, &Expr::int(0), t) {
         for case in &solved.cases {
             match &solved.integer {
                 None => found.push(tidy(case.root.clone())),
-                Some(n) => members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, found),
+                Some(n) => {
+                    let mut near = Near::default();
+                    members(&case.root, n, (-MAX_PERIODS, MAX_PERIODS), range, &mut near);
+                    // each n is its own point, so the split would be given up on anyway
+                    if near.within > MAX_POINTS {
+                        return None;
+                    }
+                    for k in near.ks {
+                        if let Ok(member) = substitute(&case.root, n, &Expr::int(k)) {
+                            found.push(tidy(member));
+                        }
+                    }
+                }
             }
         }
-        return;
+        return Some(());
     }
-    let Ok(slope) = diff(d, t) else { return };
+    let Ok(slope) = diff(d, t) else { return Some(()) };
     if depends_on(&slope, t) || enclose::sign(&slope).is_none() {
-        return;
+        return Some(());
     }
-    let Ok(at_zero) = substitute(d, t, &Expr::int(0)) else { return };
+    let Ok(at_zero) = substitute(d, t, &Expr::int(0)) else { return Some(()) };
     found.push(tidy(Expr::negate(Expr::bin(BinOp::Div, at_zero, slope))));
+    Some(())
 }
 
-/// The members of a periodic family with n in `ks`, those that may lie in `range`: most are
-/// far off, told by one interval for a whole block of n, before the dearer work of tidying
-/// and placing them. Halves the block, so 7 deep at most.
-fn members(root: &Expr, n: &str, ks: (i64, i64), range: Option<&Interval>, found: &mut Vec<Expr>) {
+/// The members of a periodic family that may lie in the range.
+#[derive(Default)]
+struct Near {
+    ks: Vec<i64>,
+    /// How many of them are shown to lie strictly between the bounds.
+    within: usize,
+}
+
+/// The n in `ks` whose members may lie in `range`: most are far off, told by one interval
+/// for a whole block of n, before the dearer work of tidying and placing them. Halves the
+/// block, so 7 deep at most.
+fn members(root: &Expr, n: &str, ks: (i64, i64), range: &Range, near: &mut Near) {
     let (first, last) = ks;
-    let whole = |k: i64| Rational::integer(i128::from(k));
-    if let Some(range) = range {
-        let block = Interval::new(whole(first), whole(last));
-        let at = block.map(|block| enclose::over(root, Precision::new(BITS), n, &block));
-        match at {
-            Some(Ok(at)) if at.hi() < range.lo() || at.lo() > range.hi() => return,
-            // no real number for any n of the block
-            Some(Err(Fail::Undefined)) => return,
-            Some(Ok(_) | Err(Fail::Never | Fail::Maybe)) | None => {}
-        }
+    if near.within > MAX_POINTS {
+        return;
     }
-    if first == last {
-        if let Ok(member) = substitute(root, n, &Expr::int(first)) {
-            found.push(simplify(&member).to_expr());
+    let count = usize::try_from(last - first + 1).unwrap_or(usize::MAX);
+    let whole = |k: i64| Rational::integer(i128::from(k));
+    let block = Interval::new(whole(first), whole(last));
+    let at = block.map(|block| enclose::over(root, Precision::new(BITS), n, &block));
+    let within = match at {
+        Some(Ok(at)) if range.misses(&at) => return,
+        // no real number for any n of the block
+        Some(Err(Fail::Undefined)) => return,
+        // a block all inside with too many in it needs no halving
+        Some(Ok(at)) if range.holds(&at) && near.within.saturating_add(count) > MAX_POINTS => {
+            near.within = near.within.saturating_add(count);
+            return;
         }
+        Some(Ok(at)) => range.holds(&at),
+        Some(Err(Fail::Never | Fail::Maybe)) | None => false,
+    };
+    if first == last {
+        near.ks.push(first);
+        near.within += usize::from(within);
         return;
     }
     let middle = first + (last - first) / 2;
-    members(root, n, (first, middle), range, found);
-    members(root, n, (middle + 1, last), range, found);
+    members(root, n, (first, middle), range, near);
+    members(root, n, (middle + 1, last), range, near);
+}
+
+/// The bounds' intervals, the lower first; `None` for an infinite one. A finite bound with
+/// no interval leaves nothing known of the range.
+#[derive(Default)]
+struct Range {
+    lo: Option<Interval>,
+    hi: Option<Interval>,
+    unknown: bool,
+}
+
+impl Range {
+    fn between(a: &Expr, b: &Expr) -> Range {
+        let at = |e: &Expr| infinite_bound(e).is_none().then(|| hull(e, e));
+        let (a_at, b_at) = (at(a), at(b));
+        if matches!(a_at, Some(None)) || matches!(b_at, Some(None)) {
+            return Range { unknown: true, ..Range::default() };
+        }
+        let (a_at, b_at) = (a_at.flatten(), b_at.flatten());
+        let swapped = match (infinite_bound(a), infinite_bound(b)) {
+            (Some(toward), _) => toward > 0,
+            (None, Some(toward)) => toward < 0,
+            (None, None) => a_at.as_ref().zip(b_at.as_ref()).is_some_and(|(a, b)| b.hi() < a.lo()),
+        };
+        let (lo, hi) = if swapped { (b_at, a_at) } else { (a_at, b_at) };
+        Range { lo, hi, unknown: false }
+    }
+
+    /// Whether nothing in `at` is between the bounds.
+    fn misses(&self, at: &Interval) -> bool {
+        self.lo.as_ref().is_some_and(|lo| at.hi() < lo.lo())
+            || self.hi.as_ref().is_some_and(|hi| at.lo() > hi.hi())
+    }
+
+    /// Whether everything in `at` is shown to be strictly between the bounds.
+    fn holds(&self, at: &Interval) -> bool {
+        !self.unknown
+            && self.lo.as_ref().is_none_or(|lo| at.lo() > lo.hi())
+            && self.hi.as_ref().is_none_or(|hi| at.hi() < hi.lo())
+    }
 }
 
 /// An interval of each bound, the lower first.
@@ -367,7 +464,7 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
         step_points(child, t, lo, hi, found)?;
     }
     match e {
-        Expr::Call(Func::Sign | Func::Abs, g) => zeros(g, t, hull(lo, hi).as_ref(), found),
+        Expr::Call(Func::Sign | Func::Abs, g) => zeros(g, t, &Range::between(lo, hi), found)?,
         Expr::Call(Func::Floor | Func::Ceil, g) => {
             if !depends_on(g, t) {
                 return Some(());
@@ -382,7 +479,7 @@ fn step_points(e: &Expr, t: &str, lo: &Expr, hi: &Expr, found: &mut Vec<Expr>) -
                     return None;
                 }
                 let whole = rational(Rational::of(k.clone(), Integer::from(1_i64))?);
-                zeros(&Expr::bin(BinOp::Sub, (**g).clone(), whole), t, hull(lo, hi).as_ref(), found);
+                zeros(&Expr::bin(BinOp::Sub, (**g).clone(), whole), t, &Range::between(lo, hi), found)?;
                 k = k.checked_add(&Integer::from(1_i64))?;
             }
         }
