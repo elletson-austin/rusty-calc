@@ -170,7 +170,8 @@ in `stress.rs`; lines round-trip through a file; `->` changes the reading of no 
    it; not in a view mode of its own (complex.md's 8d). Taken as recommended for round 31: the
    user hasn't said.
 3. **Open: a button that writes the view's ranges into the grid's corners**, for zooming: an edit
-   of the user's line, undone like any other, so nothing is hidden. *Recommended.*
+   of the user's line, undone like any other, so nothing is hidden. *Recommended; accepted and
+   built (2026-12-27): below.*
 
 ## Z1 as built (2026-12-25)
 
@@ -286,3 +287,13 @@ nodes within `MAX_PLOT_COST`. Each is per plot, as every drawing's cost is.
 **Choices.** A grid in ℝ as the start alone (`from p steps 30`) is a diagram too. No `i`
 in the map or the start over real points, and no `colormap` there. `skip` is refused for a
 picture. The legend's row has no value at the cursor.
+
+## The button that fits a grid to the view, as built (2026-12-27)
+
+A grid's row has a button where a formula's has its "+" (shown with the mouse over the row or
+the cursor in it). It rewrites the line's two corners from what the view shows, keeping the
+count (`actions::grid_to_view`, one undo step): a grid in ℂ takes x as Re and y as Im, a grid
+in ℝ takes x, the axis a diagram runs along. The ends are rounded to a hundredth of the width's
+order of magnitude (`-1.23 - 0.25i`). A corner written with a name (`grid(-a, a, 400)`) becomes
+numbers. A count that would make too many points at the new shape is refused, with the grid's
+own error. No button in the xz and yz views.

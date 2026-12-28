@@ -25,7 +25,7 @@ use std::sync::Arc;
 use document::actions::Subplot;
 use document::display::Display;
 use document::reading::Item;
-use document::{Color, Gesture, ObjectId, Session, actions};
+use document::{Color, Gesture, ObjectId, Plane, Session, actions};
 use eframe::egui;
 
 use crate::display_column;
@@ -91,6 +91,8 @@ struct Row {
     indent: u8,
     /// A formula row (a working `z = …` or `plot …` at indent 0): it has a "+".
     drawable: bool,
+    /// A grid's row, in a view its points are in: it has the button that fits it to the view.
+    grid: bool,
     text: String,
     mark: Mark,
     /// Where the line's parse error is, in characters of `text`.
@@ -128,6 +130,8 @@ enum Todo {
     SetColor(ObjectId, Color),
     /// A pick from a row's "+" menu.
     AddSubplot(ObjectId, Subplot),
+    /// A grid row's button: the view's ranges become its corners.
+    GridToView(ObjectId),
 }
 
 impl Editor {
@@ -176,7 +180,7 @@ impl Editor {
                 ui.add_space(INDENT_WIDTH * f32::from(row.indent));
                 let mut colored = colored_layouter(&names, row.indent > 0, row_error(row).and(row.error_at));
                 let spacing = ui.spacing().item_spacing.x;
-                if !row.drawable && !in_column {
+                if !row.drawable && !row.grid && !in_column {
                     ui.add(line_box(&mut text, id, &mut colored)).accessible_name(line_name(index + 1));
                     return None;
                 }
@@ -192,11 +196,15 @@ impl Editor {
                         todo.push(Todo::Focus(row.id));
                     }
                 }
-                row.drawable.then_some(spot)
+                (row.drawable || row.grid).then_some(spot)
             });
             if let Some(spot) = line.inner {
                 let focused = ui.ctx().memory(|m| m.has_focus(id));
-                plus(ui, spot, line.response.rect, focused, row.id, index + 1, session, &mut todo);
+                if row.grid {
+                    fit_grid(ui, spot, line.response.rect, focused, row.id, index + 1, &mut todo);
+                } else {
+                    plus(ui, spot, line.response.rect, focused, row.id, index + 1, session, &mut todo);
+                }
             }
             if text != row.text {
                 todo.push(Todo::SetText(row.id, text));
@@ -365,6 +373,10 @@ impl Editor {
                 self.coloring = Some((id, gesture));
                 session.apply_in(gesture, |doc| actions::set_color(doc, id, color));
             }
+            Todo::GridToView(id) => {
+                self.typing = None;
+                session.apply(|doc| actions::grid_to_view(doc, id, shown));
+            }
             Todo::AddSubplot(row, way) => {
                 self.typing = None;
                 let Some(new) = session.apply(|doc| actions::add_subplot(doc, row, way, shown)) else {
@@ -410,6 +422,8 @@ fn rows(session: &Session, notes: &BTreeMap<ObjectId, String>) -> Vec<Row> {
                 id: entry.id,
                 indent: line.indent,
                 drawable,
+                grid: !matches!(doc.view().plane(), Some(Plane::Xz | Plane::Yz))
+                    && actions::grid_line(doc, entry.id).is_some(),
                 text: line.text.clone(),
                 mark,
                 error_at: reading.error_at,
@@ -602,6 +616,52 @@ fn plus(
             }
         }
     });
+}
+
+/// A grid row's button, in the "+" button's place and shown when it would be: the view's
+/// ranges become the grid's corners.
+fn fit_grid(
+    ui: &mut egui::Ui,
+    spot: egui::Rect,
+    row_rect: egui::Rect,
+    focused: bool,
+    row: ObjectId,
+    number: usize,
+    todo: &mut Vec<Todo>,
+) {
+    if !(focused || ui.rect_contains_pointer(row_rect)) {
+        return;
+    }
+    let button = ui
+        .interact(spot, egui::Id::unique(("grid fit", row)), egui::Sense::click())
+        .on_hover_text("Set the grid's corners to what the view shows")
+        .accessible_name(fit_name(number));
+    let visuals = ui.style().interact(&button);
+    let square = egui::Rect::from_center_size(spot.center(), egui::vec2(16.0, 16.0));
+    ui.painter().rect(square, 3.0, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
+    // four corners of a frame, painted: the fonts have no such sign
+    let stroke = egui::Stroke::new(1.5, visuals.text_color());
+    let frame = square.shrink(3.5);
+    for (corner, x, y) in [
+        (frame.left_top(), 3.0, 3.0),
+        (frame.right_top(), -3.0, 3.0),
+        (frame.left_bottom(), 3.0, -3.0),
+        (frame.right_bottom(), -3.0, -3.0),
+    ] {
+        ui.painter().line_segment([corner, corner + egui::vec2(x, 0.0)], stroke);
+        ui.painter().line_segment([corner, corner + egui::vec2(0.0, y)], stroke);
+    }
+    if button.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if button.clicked() {
+        todo.push(Todo::GridToView(row));
+    }
+}
+
+/// A grid row's button's name for screen readers (and tests): `Fit grid on line 1`.
+pub fn fit_name(number: usize) -> String {
+    format!("Fit grid on line {number}")
 }
 
 /// A row's "+" button's name for screen readers (and tests): `Draw line 3`.

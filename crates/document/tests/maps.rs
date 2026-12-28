@@ -1,7 +1,7 @@
 //! A map row and its run in the editor and in a file (docs/design/maps.md, Z1).
 
 use document::reading::{Item, Line, read};
-use document::{Document, PlotKind, actions, load_script, to_script};
+use document::{Document, PlotKind, Session, actions, load_script, to_script};
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
 
@@ -187,4 +187,34 @@ fn the_plus_offers_colormap_for_a_value_over_a_grid() {
     let added = actions::add_subplot(&doc, row, actions::Subplot::Plot, [(-10.0, 10.0); 3]);
     let id = added.value.expect("a line");
     assert_eq!(added.doc.line(id).expect("it").text, "plot colormap");
+}
+
+/// The button on a grid's row: the view's ranges into its corners, the count kept, and one
+/// undo takes it back.
+#[test]
+fn a_grids_corners_can_be_set_to_the_view() {
+    let shown = [(-1.2345, 0.5), (-0.25, 1.0), (-10.0, 10.0)];
+    let fit = |line: &str| {
+        let doc = typed(&[line]);
+        let id = doc.entries()[0].id;
+        let out = actions::grid_to_view(&doc, id, shown);
+        out.doc.line(id).expect("it").text.clone()
+    };
+    assert_eq!(fit("c = grid(-2 - 2i, 2 + 2i, 400)"), "c = grid(-1.23 - 0.25i, 0.5 + i, 400)");
+    assert_eq!(fit("r = grid(2.5, 4, 800)"), "r = grid(-1.23, 0.5, 800)");
+    // a line that is no grid is left as it is
+    assert_eq!(fit("a = 2"), "a = 2");
+    let mut session = Session::default();
+    session.apply(|doc| actions::insert_line(doc, usize::MAX, 0, "c = grid(-2 - 2i, 2 + 2i, 50)"));
+    let id = session.doc().entries()[0].id;
+    session.apply(|doc| actions::grid_to_view(doc, id, shown));
+    assert_eq!(session.doc().line(id).unwrap().text, "c = grid(-1.23 - 0.25i, 0.5 + i, 50)");
+    session.run_command("undo");
+    assert_eq!(session.doc().line(id).unwrap().text, "c = grid(-2 - 2i, 2 + 2i, 50)");
+    // in the xz view there's no plane for them
+    let mut session = Session::default();
+    session.apply(|doc| actions::insert_line(doc, usize::MAX, 0, "c = grid(-2 - 2i, 2 + 2i, 50)"));
+    session.run_command("view xz");
+    let id = session.doc().entries()[0].id;
+    assert_eq!(actions::grid_to_view(session.doc(), id, shown).doc, *session.doc());
 }

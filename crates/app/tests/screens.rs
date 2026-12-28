@@ -2044,6 +2044,10 @@ fn a_value_over_a_grid_is_colored_by_angle_and_size() {
         run(&mut harness, &["view xy", "range x -3 3", "range y -2.2 2.2"]);
         let rect = harness.state().viewport.rect().expect("drawn");
         harness.event(egui::Event::PointerMoved(rect.center() + egui::vec2(60.0, 50.0)));
+        // the grid's row, under the mouse, has its button that fits it to the view
+        harness.get_by_label(&rusty_calc::editor::line_name(1)).click();
+        harness.run();
+        assert!(harness.query_by_label(&rusty_calc::editor::fit_name(1)).is_some());
         let picture = shot(&mut harness, "2d_domain_coloring", scale);
         // the zeros at ±i are black, and the pure red of w = 1 (at c = 0) shows
         assert!(picture.count([0.0; 3]) > 0, "a zero");

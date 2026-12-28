@@ -130,3 +130,80 @@ pub fn set_color(doc: &Document, id: ObjectId, color: Color) -> Outcome {
     let line = Line { color, ..line.clone() };
     quietly(doc.with_line(id, line).expect("the line exists"), ())
 }
+
+/// Write the view's ranges (`shown`: x, y, z) into the corners of the grid on line `id`,
+/// keeping its count: zooming, as an edit of the user's own line (maps.md). A grid in ℂ
+/// takes x as Re and y as Im; a grid in ℝ takes x, the axis a diagram runs along.
+#[must_use]
+pub fn grid_to_view(doc: &Document, id: ObjectId, shown: [(f64, f64); 3]) -> Outcome {
+    if matches!(doc.view().plane(), Some(Plane::Xz | Plane::Yz)) {
+        return fail(doc, "A grid's points are in the xy view: switch to it first.");
+    }
+    let Some(complex) = grid_line(doc, id) else {
+        return fail(doc, "That line is no grid.");
+    };
+    let line = doc.line(id).expect("a grid's line");
+    let Some((name, body)) = line.text.split_once('=') else {
+        return fail(doc, "That line is no grid.");
+    };
+    let Some(&[_, _, count]) = mathcore::grid_arguments(body).as_deref() else {
+        return fail(doc, "That line is no grid.");
+    };
+    let [x, y, _] = shown;
+    let ((left, right), (bottom, top)) = (short(x), short(y));
+    let (a, b) = if complex { (corner(left, bottom), corner(right, top)) } else { (tidy(left), tidy(right)) };
+    let text = format!("{}= grid({a}, {b}, {})", name, count.trim());
+    let new_doc = doc.with_line_text(id, &text).expect("the line exists");
+    match new_doc.reading_of(id).map(|r| &r.item) {
+        Some(Item::Error(why)) => fail(doc, why.clone()),
+        Some(
+            Item::Plot(_)
+            | Item::Function(_)
+            | Item::Definition(_)
+            | Item::Solve { .. }
+            | Item::Unanswered(_)
+            | Item::Blank
+            | Item::Comment,
+        )
+        | None => quietly(new_doc, ()),
+    }
+}
+
+/// Whether line `id` defines a grid, and if so whether its points are in ℂ.
+#[must_use]
+pub fn grid_line(doc: &Document, id: ObjectId) -> Option<bool> {
+    let Item::Definition(definition) = &doc.reading_of(id)?.item else {
+        return None;
+    };
+    Some(doc.resolved().grid(definition.name())?.is_complex())
+}
+
+/// A range's ends to a hundredth of its width's order of magnitude: what a screen shows,
+/// read short.
+fn short((lo, hi): (f64, f64)) -> (f64, f64) {
+    let width = hi - lo;
+    if !(width.is_finite() && width > 0.0) {
+        return (lo, hi);
+    }
+    // a whole power of ten divides or multiplies exactly, where its inverse wouldn't
+    let places = 2 - width.log10().floor() as i32;
+    let scale = 10f64.powi(places.abs());
+    let snap = |v: f64| {
+        if places >= 0 { (v * scale).round() / scale } else { (v / scale).round() * scale }
+    };
+    (snap(lo), snap(hi))
+}
+
+/// `-2 - 1.5i`, as a grid's corner is written.
+fn corner(re: f64, im: f64) -> String {
+    let part = match tidy(im.abs()).as_str() {
+        "1" => "i".to_string(),
+        size => format!("{size}i"),
+    };
+    match (re == 0.0, im == 0.0) {
+        (_, true) => tidy(re),
+        (true, false) if im < 0.0 => format!("-{part}"),
+        (true, false) => part,
+        (false, false) => format!("{} {} {part}", tidy(re), if im < 0.0 { '-' } else { '+' }),
+    }
+}

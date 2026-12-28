@@ -13,7 +13,7 @@ use render::Camera;
 use render::Projection;
 use rusty_calc::CalcApp;
 use rusty_calc::app::{Tab, WELCOME};
-use rusty_calc::editor::{SLOT_NAME, line_name, plus_name};
+use rusty_calc::editor::{SLOT_NAME, fit_name, line_name, plus_name};
 
 fn harness() -> Harness<'static, CalcApp> {
     Harness::builder()
@@ -968,4 +968,18 @@ fn the_plus_writes_a_searchs_guards_from_the_view_showing() {
     harness.get_by_label("extrema").click();
     harness.run();
     assert!(lines(&harness)[2].ends_with("{-5 <= x <= 5}{-10 <= y <= 10}"), "{:?}", lines(&harness));
+}
+
+/// A grid's row has a button, where a formula's "+" is, that writes the view's ranges into
+/// its corners.
+#[test]
+fn a_grid_rows_button_sets_its_corners_to_the_view() {
+    let mut harness = harness();
+    type_new_line(&mut harness, "c = grid(-2 - 2i, 2 + 2i, 50)");
+    harness.run();
+    assert!(harness.query_by_label(&plus_name(1)).is_none(), "a grid has no +");
+    harness.get_by_label(&fit_name(1)).click();
+    harness.run();
+    let entries = harness.state().session.doc().entries();
+    assert_eq!(entries[0].line.text, "c = grid(-10 - 10i, 10 + 10i, 50)");
 }
