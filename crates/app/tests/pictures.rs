@@ -531,7 +531,8 @@ fn a_colorings_values_match_the_cpus() {
     for formula in ["c^2 + 1", "(c - 1)/(c^2 + a)", "exp(1/c)", "sqrt(c)*ln(c)", "sin(c)^3 - i", "abs(c)"] {
         let doc = [
             "a = 0.5 + 0.25i",
-            "c = grid(-2 - 2i, 2 + 2i, 101)",
+            // 129 points: a spacing of 1/32, so the GPU's f32 points are exactly these
+            "c = grid(-2 - 2i, 2 + 2i, 129)",
             &format!("w = {formula}"),
             "    plot colormap",
         ]

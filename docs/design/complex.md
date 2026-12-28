@@ -154,9 +154,10 @@ slider or by typing, is never refused: the lines that need a real number say so.
 **What works.** `c = grid(-2 - 2i, 2 + 2i, 400)`, `w = c^2 + 1`, and `plot colormap` under it
 (the "+" offers it) color each point's cell by w's angle (hue: red at 0, green at 2π/3, blue at
 −2π/3, cyan at π) and size (lightness: black at 0, the pure hue at |w| = 1, white toward ∞). Grey
-is "no value here": a point exactly on a division's pole (`1/c` at 0; its neighbours are
-white, and the readout says it has no value), or an overflow that became
-inf − inf. An infinity alone is white. The legend has the hue bar and, at the cursor,
+is "no value here": a division by exactly 0, or an overflow that became inf − inf. An infinity
+alone is white. A pole is white around; the GPU's points are f32, so a grid point meant to be
+on it is often a hair beside it and white too (the readout, in f64, says it has no value).
+The legend has the hue bar and, at the cursor,
 `c = 1 + 1i: w = 1 + 2i, |w| = 2.23607, arg = 1.10715`. It's drawn in the xy view.
 
 **Where it is.** mathcore `maps/coloring.rs` (`Coloring`, `coloring_of`),
