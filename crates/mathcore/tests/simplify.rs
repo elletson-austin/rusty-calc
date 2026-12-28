@@ -186,7 +186,7 @@ fn square_roots_of_fractions_are_exact() {
     assert_eq!(s("sqrt(2)^3"), "2*sqrt(2)");
     assert_eq!(s("sqrt(12)/4"), "sqrt(3)/2");
     // different radicals stay apart (√x² is |x|, not x: untouched)
-    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(2)*sqrt(3)");
+    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(6)");
     // (sqrt(x))² is x, where x ≥ 0 (C5)
     assert_eq!(s("sqrt(x)^2"), "x {x ≥ 0}");
     // the sign of a + b√m is known exactly, so these guards are decided
@@ -760,4 +760,26 @@ fn trig_at_multiples_of_pi_over_12() {
     assert_eq!(s("sqrt(3) - sqrt(5) - 1"), "sqrt(3) - sqrt(5) - 1");
     assert_eq!(s("x - sqrt(2)"), "x - sqrt(2)");
     assert_eq!(s("pi - 4"), "pi - 4");
+}
+
+// ---- one root per index (round 35, C3) ----
+
+#[test]
+fn numeric_roots_have_one_form() {
+    assert_eq!(s("sqrt(2)*sqrt(3)"), "sqrt(6)");
+    assert_eq!(s("sqrt(6)/sqrt(2)"), "sqrt(3)");
+    for grouped in ["3^(1/3)*sqrt(3)*12^(1/3)", "3^(1/3)*(sqrt(3)*12^(1/3))", "(3^(1/3)*12^(1/3))*sqrt(3)"] {
+        assert_eq!(s(grouped), "3*2^(2/3)*3^(1/6)", "{grouped}");
+    }
+    assert_eq!(s("10^(1/3)*4^(1/3)"), "2*5^(1/3)");
+    for same in ["12^(1/3)", "18^(1/3)", "sqrt(6)"] {
+        assert_eq!(s(same), same);
+    }
+    assert_eq!(s("2^(1/3)/3^(1/3)"), "18^(1/3)/3");
+    // what's out stays
+    assert_eq!(s("cbrt(2)*cbrt(3)"), "cbrt(2)*cbrt(3)");
+    assert_eq!(s("sqrt(2)*2^x"), "2^(x + 0.5)");
+    assert_eq!(s("sqrt(2)*sqrt(pi)"), "sqrt(2)*sqrt(pi)");
+    // a power with letters takes its own prime, however it was grouped
+    assert_eq!(s("sqrt(2)*sqrt(3)*2^x"), s("sqrt(6)*2^x"));
 }

@@ -3513,3 +3513,25 @@ fn trig_of_inverse_trig_nests_are_bounded() {
         }
     }
 }
+
+/// One root per index factors every base of a product (round 35, C3): large bases, many
+/// roots, and powers of a sum of them multiplied out.
+#[test]
+fn grouping_numeric_roots_is_bounded() {
+    let primes = ["1000000000039", "1000000000061", "1000000000063", "1000000000091"];
+    let big = "1".to_string() + &"0".repeat(60) + "7";
+    for text in [
+        (2..60).map(|k| format!("{k}^(1/{})", 2 + k % 5)).collect::<Vec<_>>().join("*"),
+        primes.map(|p| format!("sqrt({p})")).join("*"),
+        format!("{big}^(1/3)*{big}^(1/4)*sqrt({big})"),
+        "expand((2^(1/3) + 3^(1/4) + sqrt(5))^12)".to_string(),
+        format!("expand((sqrt({}) + sqrt({}))^10)", primes[0], primes[1]),
+    ] {
+        on_small_stack(60, move || {
+            if let Ok(e) = parse(&text) {
+                let once = simplify(&e);
+                assert_eq!(simplify(&once.to_expr()), once, "{text}");
+            }
+        });
+    }
+}

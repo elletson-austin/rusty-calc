@@ -7201,3 +7201,38 @@ proptest! {
         }
     }
 }
+
+// ---- one root per index (round 35, C3) ----
+
+proptest! {
+    /// A product of numeric roots is one form however it's grouped and ordered, with the
+    /// value it had.
+    #[test]
+    fn numeric_roots_are_one_form_however_grouped(
+        factors in prop::collection::vec(
+            (prop::sample::select(vec![2i64, 3, 4, 5, 6, 8, 10, 12, 18, 45, 72, 1001, 99991, 1_000_003]),
+             -5i64..6, prop::sample::select(vec![2i64, 3, 4, 6])),
+            1..5,
+        ),
+        split in 0usize..5,
+    ) {
+        let texts: Vec<String> = factors.iter().map(|(b, a, d)| format!("{b}^({a}/{d})")).collect();
+        let split = split.min(texts.len() - 1);
+        let forward = texts.join("*");
+        let backward = texts.iter().rev().cloned().collect::<Vec<_>>().join("*");
+        let (left, right) = texts.split_at(split);
+        let grouped = if left.is_empty() {
+            forward.clone()
+        } else {
+            format!("({})*({})", left.join("*"), right.join("*"))
+        };
+        let once = simplify(&parse(&forward).unwrap());
+        for other in [backward, grouped] {
+            prop_assert_eq!(&simplify(&parse(&other).unwrap()), &once, "{} against {}", other, forward);
+        }
+        prop_assert_eq!(&simplify(&once.to_expr()), &once, "{}", forward);
+        let value = |e: &Expr| compile(e, &[]).unwrap().eval(&[]);
+        let before = value(&parse(&forward).unwrap());
+        prop_assert!((before - value(&once.to_expr())).abs() <= 1e-9 * before.abs(), "{}: {}", forward, once);
+    }
+}

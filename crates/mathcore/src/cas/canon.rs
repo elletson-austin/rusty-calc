@@ -101,12 +101,13 @@ mod expansion;
 mod guards;
 mod order;
 mod print;
+mod roots;
 mod rules;
 mod sorted;
 
 pub use self::expansion::expand;
 pub(crate) use self::guards::add_implied;
-use self::{arith::*, expansion::*, guards::*, print::*, rules::*, sorted::SortedMap};
+use self::{arith::*, expansion::*, guards::*, print::*, roots::*, rules::*, sorted::SortedMap};
 
 /// A part of an expression that must be defined for the whole to be (C1d's guards): a
 /// denominator, which must not be 0 (one per factor: x·y ≠ 0 is x ≠ 0 and y ≠ 0), or a

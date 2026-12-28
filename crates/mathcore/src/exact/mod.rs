@@ -16,7 +16,7 @@ mod rational;
 
 pub use dyadic::{Dyadic, Span};
 pub use field::Field;
-pub use integer::{Integer, MAX_BITS};
+pub use integer::{Integer, MAX_BITS, SQUARE_PART_LIMIT};
 pub use interval::{Interval, Precision};
 pub use modp::{ModP, mul_mod, pow_mod};
 pub use rational::Rational;
