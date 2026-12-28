@@ -659,8 +659,8 @@ that (the user, 2026-12-27): `infinity` and `∞` aren't read.
   integral to ±∞ uses c·√π/(2√a)·erf(…) for it. Finite bounds and the indefinite integral are
   as they were.
 - **Left:** a root sum's limit (∫₀^∞ 1/(1 + t⁴) stays the integral), infinitely many poles or
-  jumps (floor, 1/sin t out to ∞), sin t + cos t (sin t/t: round 33), a bound with a letter beside inf
-  where f has a condition.
+  jumps (floor, 1/sin t out to ∞), swings of different frequencies (sin t + cos 2t), a bound with a
+  letter beside inf where f has a condition.
 
 
 ## Speed of the split, and no value on a part, as built (2026-12-27, round 33)
@@ -700,3 +700,30 @@ that (the user, 2026-12-27): `infinity` and `∞` aren't read.
   cos(at²), times constants and summed, from 0 to inf, from −inf to 0 or over the line
   (Gradshteyn & Ryzhik 3.721.1, 3.691.1). a is a number, not 0: a letter's sign isn't
   decided. Nothing but t ≠ 0 may be asked of t or of a letter.
+
+## Split points that can't be, a constant with no value, more classics (2026-12-27, round 34)
+
+- **Where 1.5 s went.** For |cos(atan t)| the split solved cos(atan t) = 0, which undoing
+  gives as t = tan(π/2 + πn): 81 members, none a number, and no interval can say so, so each
+  was read at all four precisions. Now, in this order:
+  - a factor that one interval over two finite bounds keeps off 0 isn't solved for;
+  - a family that n moves only by whole periods (`same_for_every`) is one point, and one at
+    a pole of tan, sec, cot or csc (`at_a_pole`, exact: cos(π/2) is 0 to `simplify`) is none;
+  - the intervals read tan(atan u), and sin(atan u)/cos(atan u), as u, which it is at every
+    u. A root written tan(atan 5) − 5 costs no series (0.3 s to 20 ms).
+  The same integrals take 4 to 10 ms. **Found, not changed:** `isolate` gives roots with no
+  value or outside atan's range (tan(π/2 + πn) for cos(atan t) = 0), and `simplify` leaves
+  tan(atan 5) as written.
+- **A constant part with no real value** (ln(cos 4) + x) is the error "the integrand has no
+  real value: ln(cos(4)) has none", definite or not, beside the division by 0
+  (`zero_divisor.rs`, `enclose::has_no_value`): the largest constant parts, as written,
+  proven `Fail::Undefined`. An undecided sign stays, and so do a piecewise's branches, what
+  the intervals don't enclose (acosh, atanh) and a tangent at a pole.
+- **More classics** (`classics.rs`, its header has the table and the references):
+  sin²(at)/t², cos(at)/(t² + b²), t·sin(at)/(t² + b²), e^(−pt²)·cos(bt), their odd partners
+  (0 over the whole line), e^(i(at² + bt + c)) over the line, and Γ(s)/p^s for
+  t^(s−1)·e^(−pt), only where no F is found (t²·e^(−t) keeps its 2). A term is matched by
+  its factors, and f may ask no more of t than they do: a cancelled ln t still refuses.
+- **Two swings** (`ends/infinity.rs`, `one_wave`): F = S·(C + A sin u + B cos u + o(1)) with
+  one u → ∞, S not shrinking and A or B not 0 has no limit. So ∫₀^∞ eᵗ sin t cos t and
+  ∫₀^∞ (sin t + cos t) are proven to diverge. e^(−t) sin t cos t was already 1/5.
