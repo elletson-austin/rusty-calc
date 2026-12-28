@@ -296,8 +296,9 @@ value, saved as its word.
   root's value or conditions, so `solve((x - 1)*(a^2 + 1) = 0, x)` draws none: solve keeps
   the condition on a), "intervals of solutions aren't drawn", "some roots aren't drawn:
   this family can't be listed over the view", "only the first 100 roots are drawn", and
-  "no roots to draw here" when there is nothing else to say. A numeric search lists at most
-  50 roots and says nothing about more.
+  "no roots to draw here" when there is nothing else to say. A numeric search that stops at
+  its own limit (`MAX_ROOTS`, 50) says "only the first 50 roots are drawn"; where both
+  limits apply there is one note, with the smaller number.
 - **Errors.** A system: "dots draws one equation's roots; line N is a system". Another
   unknown: "dots draws roots in x; line N solves for t". Under any other row: "dots draws
   the roots of a solve row".

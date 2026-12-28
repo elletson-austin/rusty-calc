@@ -105,6 +105,17 @@ fn a_numeric_search_follows_the_range() {
 }
 
 #[test]
+fn a_search_that_stops_at_its_limit_says_so() {
+    let call = "sin(10*x) + x/1000 = 0, x";
+    let (at, note) = dots(call, (-15.0, 15.0));
+    assert_eq!((at.len(), note.as_deref()), (50, Some("only the first 50 roots are drawn")));
+    // fewer than the limit: no note
+    let (at, note) = dots(call, (-3.0, 3.0));
+    assert!(at.len() < 50 && !at.is_empty(), "{}", at.len());
+    assert_eq!(note, None);
+}
+
+#[test]
 fn what_isnt_drawn_is_said() {
     let note = |call: &str| dots(call, (-10.0, 10.0));
     assert_eq!(note("x^2 = -1, x"), (Vec::new(), Some(NONE.to_string())));

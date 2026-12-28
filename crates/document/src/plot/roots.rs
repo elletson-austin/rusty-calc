@@ -11,8 +11,8 @@
 use std::collections::BTreeSet;
 
 use mathcore::{
-    Condition, Definitions, Expr, MAX_WINDOW_POINTS, MathError, Solutions, Solved, Verdict, compile,
-    expand_calculus, free_vars, members_in, parse_with, solve_in, split_tuple,
+    Condition, Definitions, Expr, MAX_ROOTS, MAX_WINDOW_POINTS, MathError, Solutions, Solved, Verdict,
+    compile, expand_calculus, free_vars, members_in, parse_with, solve_in, split_tuple,
 };
 
 use super::{Color, Plot, PlotKind, Source};
@@ -25,7 +25,6 @@ const MAX_DOTS: usize = MAX_WINDOW_POINTS;
 const WITH_LETTERS: &str = "roots with letters in them aren't drawn";
 const INTERVALS: &str = "intervals of solutions aren't drawn";
 const UNLISTED: &str = "some roots aren't drawn: this family can't be listed over the view";
-const CUT: &str = "only the first 100 roots are drawn";
 const NONE: &str = "no roots to draw here";
 
 /// The call's range, `solve(…, x, lo, hi)`: each end as written and its value.
@@ -176,6 +175,8 @@ impl Roots {
         let mut left = Left::default();
         let mut roots = Vec::new();
         let mut cut = false;
+        // the numeric search stopped at its own limit
+        let mut searched_short = false;
         match &self.answer {
             Answer::Exact(exact) => cut = self.exact_roots(exact, range, &mut left, &mut roots),
             Answer::NoRoots => {}
@@ -183,6 +184,7 @@ impl Roots {
                 Some(Verdict::Found(found)) => match found.value {
                     Solved::Numeric(numeric) => {
                         left.intervals = numeric.interval;
+                        searched_short = numeric.truncated;
                         roots = numeric.roots;
                     }
                     Solved::Equation(exact) => cut = self.exact_roots(&exact, range, &mut left, &mut roots),
@@ -205,15 +207,19 @@ impl Roots {
         }
         cut |= at.len() > MAX_DOTS;
         at.truncate(MAX_DOTS);
-        let said = [
-            (left.letters, WITH_LETTERS),
-            (left.intervals, INTERVALS),
-            (left.unlisted, UNLISTED),
-            (cut, CUT),
-        ];
-        let mut notes: Vec<&str> = said.iter().filter(|(say, _)| *say).map(|(_, words)| *words).collect();
+        let said = [(left.letters, WITH_LETTERS), (left.intervals, INTERVALS), (left.unlisted, UNLISTED)];
+        let mut notes: Vec<String> =
+            said.iter().filter(|(say, _)| *say).map(|(_, words)| (*words).to_string()).collect();
+        // one note, with the smaller limit where both apply
+        if let Some(most) = [(searched_short, MAX_ROOTS), (cut, MAX_DOTS)]
+            .iter()
+            .filter_map(|&(applies, most)| applies.then_some(most))
+            .min()
+        {
+            notes.push(format!("only the first {most} roots are drawn"));
+        }
         if notes.is_empty() && at.is_empty() {
-            notes.push(NONE);
+            notes.push(NONE.to_string());
         }
         let note = (!notes.is_empty()).then(|| notes.join("; "));
         Dots { at, note }
