@@ -3464,3 +3464,28 @@ fn integrals_of_round_34_stay_bounded() {
         });
     }
 }
+
+/// Corners everywhere, edges no halving ends at, and negative bases under deep or huge
+/// steps: all bounded.
+#[test]
+fn solve_stops_at_corners_and_edges_decided_early() {
+    let corners = (0..30).map(|k| format!("cbrt(x - {k}/7)")).collect::<Vec<_>>().join(" + ");
+    let absolute = (0..30).map(|k| format!("abs((x - {k}/7)^60)")).collect::<Vec<_>>().join(" + ");
+    let edges = (0..8).map(|k| format!("(x - {k})^(3/2)")).collect::<Vec<_>>().join(" + ");
+    let huge = "1".to_string() + &"0".repeat(200);
+    for text in [
+        format!("{corners} = x^2, x, -5, 5"),
+        format!("{absolute} = 1, x, -5, 5"),
+        "x*ln(x) = cbrt((x - 1)^60), x, -5, 5".to_string(),
+        "abs(abs(abs(abs(x) - 1) - 1) - 1) = x/3, x, -5, 5".to_string(),
+        format!("{edges} = x*sin(x), x, -10, 10"),
+        format!("(-2)^x = {huge}, x"),
+        "(-1)^x = 1, x".to_string(),
+        "(-2)^((-2)^((-2)^((-2)^x))) = 4, x".to_string(),
+    ] {
+        on_small_stack(60, move || {
+            let answer = mathcore::solve_with(&format!("solve({text})"), &mathcore::Definitions::default());
+            assert!(answer.map_or(true, |v| !v.to_string().is_empty()));
+        });
+    }
+}

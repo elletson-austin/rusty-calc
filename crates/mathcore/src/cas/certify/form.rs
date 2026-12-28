@@ -27,7 +27,7 @@ pub(super) fn square_free_part(f: &Expr, var: &str) -> Option<(Poly, Poly)> {
 /// The most `e`'s degree in `var` can be, when `e` as written is a polynomial in it (no
 /// division but by a number, so nothing it could be undefined at) of at most `MAX_DEGREE`:
 /// checked before anything is multiplied out.
-fn degree_bound(e: &Expr, var: &str) -> Option<usize> {
+pub(super) fn degree_bound(e: &Expr, var: &str) -> Option<usize> {
     let bound = match e {
         Expr::Num(Number::Exact(_)) => 0,
         Expr::Var(v) => (v.as_str() == var).then_some(1)?,

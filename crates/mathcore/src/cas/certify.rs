@@ -22,6 +22,7 @@
 //! `MAX_NODES` nodes and `enclose::MAX_SERIES` series, boxes no narrower than 2^-`MIN_BITS`
 //! of their size; the first box that can't be decided ends the search.
 
+mod corner;
 mod edge;
 mod form;
 pub(crate) mod plane;
@@ -52,6 +53,14 @@ const AFTER_EDGE_WORK: usize = 8_000;
 
 /// What a series (sin, exp, ln, …) costs beside a plain node.
 const SERIES_WORK: usize = 12;
+
+/// A box holding an edge, stuck and no wider than 2^-`PROBE_BITS`, asks whether halving
+/// it can ever end (`hopeless_at`): wider ones are mostly decided by a few more cuts.
+const PROBE_BITS: i32 = 4;
+
+/// The width of that question's boxes is 2^-`PROBE_DEPTH` of the edge's size: inside every
+/// box the halving could reach (`MIN_BITS`).
+const PROBE_DEPTH: i32 = 56;
 
 /// The most nodes of the function and of its derivative.
 const MAX_NODES: usize = 400;
@@ -136,8 +145,9 @@ struct Search {
     spent: usize,
     /// The most `spent` may come to.
     limit: usize,
-    /// The edges of the domain not looked at yet (`edge.rs`).
-    edges: Vec<Rational>,
+    /// The edges of the domain not looked at yet (`edge.rs`), each with whether it has
+    /// been asked about (`hopeless_at`).
+    edges: Vec<(Rational, bool)>,
 }
 
 /// The real roots of `f(var) = 0` in `inner`, each enclosed in a box of its own, smallest
@@ -186,17 +196,27 @@ pub fn roots_in(f: &Expr, var: &str, inner: &Interval, outer: &Interval) -> Resu
                 }
             }
             Certified::Unknown(stuck) => {
-                if let Some((left, right)) = search.split(&cell)? {
+                // an edge no halving would end at is decided now, not fifty cuts later
+                let early = search.hopeless_at(&cell, &range)?;
+                if early.is_none()
+                    && let Some((left, right)) = search.split(&cell)?
+                {
                     cells.push(right);
                     cells.push(left);
                     continue;
                 }
                 // only here, where the search would give up: what it decides by itself
                 // is decided as if there were no edges
-                let Some((at, beside)) = search.carve(&cell, &range) else {
+                let Some(i) = early.or_else(|| search.edge_in(&cell)) else {
                     return Err(stuck.cause().into());
                 };
-                search.limit = search.limit.min(search.spent.saturating_add(AFTER_EDGE_WORK));
+                // the cuts not made are allowed for, so what was proven after them still is
+                let skipped = if early.is_some() { search.cuts_left(&cell) } else { 0 };
+                let Some((at, beside)) = search.carve(i, &range) else {
+                    return Err(stuck.cause().into());
+                };
+                let allowed = skipped.saturating_add(AFTER_EDGE_WORK);
+                search.limit = search.limit.min(search.spent.saturating_add(allowed));
                 if beside.root {
                     let root = Interval::point(at.clone());
                     if inner.contains(&at) {
@@ -307,14 +327,61 @@ impl Search {
             Function::Poly { .. } => Vec::new(),
             Function::Parts { num, .. } => edge::edges(num, var),
         };
+        let edges = edges.into_iter().map(|at| (at, false)).collect();
         Ok(Search { f, var: var.to_string(), cost, spent: 0, limit: MAX_WORK, edges })
     }
 
-    /// The neighbourhood of an edge in `cell`, when one is decided.
-    fn carve(&mut self, cell: &Cell, range: &(Rational, Rational)) -> Option<(Rational, edge::Beside)> {
-        let i = self.edges.iter().position(|at| cell.lo <= *at && *at <= cell.hi)?;
-        // each is tried once
-        let at = self.edges.remove(i);
+    /// The first edge in `cell`, by its place in `edges`.
+    fn edge_in(&self, cell: &Cell) -> Option<usize> {
+        self.edges.iter().position(|(at, _)| cell.lo <= *at && *at <= cell.hi)
+    }
+
+    /// An edge in the narrow box `cell` that no halving ends at: a box beside it, narrower
+    /// than any the halving reaches, can't be decided either, so none holding that one can.
+    /// Each edge is asked about once.
+    fn hopeless_at(&mut self, cell: &Cell, range: &(Rational, Rational)) -> Result<Option<usize>, CantTell> {
+        let wide = Rational::integer(2).pow(-PROBE_BITS).ok_or(Cause::ProofNumbersTooBig)?;
+        if cell.hi.checked_sub(&cell.lo).is_none_or(|width| width > wide) {
+            return Ok(None);
+        }
+        let Some(i) = self.edge_in(cell) else { return Ok(None) };
+        let (at, asked) = self.edges[i].clone();
+        if asked {
+            return Ok(None);
+        }
+        self.edges[i].1 = true;
+        let tiny = Rational::integer(2)
+            .pow(-PROBE_DEPTH)
+            .and_then(|t| t.checked_mul(&magnitude_or_one(&at)))
+            .ok_or(Cause::ProofNumbersTooBig)?;
+        let (below, above) = (at.checked_sub(&tiny), at.checked_add(&tiny));
+        let (below, above) = below.zip(above).ok_or(Cause::ProofNumbersTooBig)?;
+        let spent = self.spent;
+        let mut hopeless = false;
+        for (lo, hi) in [(below, at.clone()), (at, above)] {
+            if lo >= range.0 && hi <= range.1 {
+                let probe = self.cell(lo, hi)?;
+                hopeless = hopeless || matches!(self.certify(&probe)?, Certified::Unknown(_));
+            }
+        }
+        // a question, not a part of the search: its limit stays what it was
+        self.spent = spent;
+        Ok(hopeless.then_some(i))
+    }
+
+    /// What halving `cell` down to the narrowest box would cost, roughly.
+    fn cuts_left(&self, cell: &Cell) -> usize {
+        let halvings = cell.hi.checked_sub(&cell.lo).map_or(0, |w| {
+            u64::try_from(MIN_BITS)
+                .unwrap_or(0)
+                .saturating_sub(w.denom().bits().saturating_sub(w.numer().bits()))
+        });
+        usize::try_from(halvings).unwrap_or(0).saturating_mul(3 * self.cost / 2 + 3)
+    }
+
+    /// The neighbourhood of the `i`-th edge, when one is decided. Each is tried once.
+    fn carve(&mut self, i: usize, range: &(Rational, Rational)) -> Option<(Rational, edge::Beside)> {
+        let (at, _) = self.edges.remove(i);
         let Function::Parts { num, den, slope } = &self.f else { return None };
         self.spent = self.spent.saturating_add(3 * self.cost);
         let room = (at.checked_sub(&range.0)?, range.1.checked_sub(&at)?);
@@ -401,6 +468,21 @@ impl Search {
         Ok(Cell { lo, hi, at_lo, at_hi })
     }
 
+    /// Whether num, continuous on `x` with corners at a few points, rises all the way or
+    /// falls all the way (`corner.rs`). Counted only when it decides: a box it can't is
+    /// cut as before, within the same limit.
+    fn one_way_through(&mut self, cell: &Cell, x: &Interval, p: Precision) -> bool {
+        if cell.at_lo.is_none() || cell.at_hi.is_none() {
+            return false;
+        }
+        let Function::Parts { num, slope, .. } = &self.f else { return false };
+        let found = corner::one_way(num, slope, &self.var, x, p);
+        if found {
+            self.spent = self.spent.saturating_add(self.cost / 2 + 1);
+        }
+        found
+    }
+
     /// Why num may not be smooth all over `x` (`kink`; everywhere else a function that has
     /// an interval is differentiable: asin and powers need their argument strictly inside).
     fn kink(&mut self, x: &Interval, p: Precision) -> Option<Stuck> {
@@ -441,7 +523,11 @@ impl Search {
             return Ok(Certified::Unknown(Stuck::Edge));
         }
         if let Some(stuck) = self.kink(&x, p) {
-            return Ok(Certified::Unknown(stuck));
+            // at a corner f has no derivative, but it may still go one way through it
+            return Ok(match stuck {
+                Stuck::Undefined if self.one_way_through(cell, &x, p) => by_ends(cell, den),
+                Stuck::Edge | Stuck::Undefined | Stuck::Pole | Stuck::Flat => Certified::Unknown(stuck),
+            });
         }
         let slope = match self.slope(&x, p) {
             Ok(v) => v,
@@ -449,12 +535,7 @@ impl Search {
             Err(Fail::Undefined | Fail::Maybe) => return Ok(Certified::Unknown(Stuck::Undefined)),
         };
         if slope.sign().is_some() {
-            return Ok(match (cell.at_lo, cell.at_hi) {
-                (Some(a), Some(b)) if a == b => Certified::NoRoot,
-                (Some(_), Some(_)) if den => Certified::OneRoot,
-                (Some(_), Some(_)) => Certified::Unknown(Stuck::Pole),
-                (None, Some(_) | None) | (Some(_), None) => Certified::Unknown(Stuck::Flat),
-            });
+            return Ok(by_ends(cell, den));
         }
         if self.mean_value_excludes(&x, &slope, p)? {
             return Ok(Certified::NoRoot);
@@ -553,6 +634,17 @@ impl Search {
                         .is_some_and(|v| v.is_zero())
             }
         }
+    }
+}
+
+/// What a box where num goes one way holds, by its signs at the ends; `den` says the
+/// denominator is proven not 0 on it.
+fn by_ends(cell: &Cell, den: bool) -> Certified {
+    match (cell.at_lo, cell.at_hi) {
+        (Some(a), Some(b)) if a == b => Certified::NoRoot,
+        (Some(_), Some(_)) if den => Certified::OneRoot,
+        (Some(_), Some(_)) => Certified::Unknown(Stuck::Pole),
+        (None, Some(_) | None) | (Some(_), None) => Certified::Unknown(Stuck::Flat),
     }
 }
 

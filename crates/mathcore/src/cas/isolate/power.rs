@@ -4,9 +4,10 @@
 use std::cmp::Ordering;
 
 use super::{Needs, add, compare, div, fold, mul, number, plus_or_minus, sign, sub};
+use crate::cas::simplify::simplify;
 use crate::cas::solve_complex::roots_of_a_number;
 use crate::exact::Rational;
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel};
+use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Rel, children, free_vars};
 
 /// The largest power of a number that isn't real whose roots are all listed.
 const MAX_LISTED: u32 = 8;
@@ -22,6 +23,13 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         t
     };
     let k = k.unsigned_abs();
+    // x³ = a·i: which root is real, and where the others lie, hangs on the argument of a
+    // number with a letter in it, which no condition of ours says (`{a·i < 0}` holds for
+    // no real a, and the roots listed under it would read as all of them)
+    if k >= 3 && with_i_and_a_letter(&t) {
+        needs.unknown = true;
+        return Vec::new();
+    }
     // x³ = i: no root is real, and all k are listed
     if let Some(k) = u32::try_from(k).ok().filter(|k| (3..=MAX_LISTED).contains(k))
         && let Some(roots) = roots_of_a_number(&t, k)
@@ -75,4 +83,17 @@ pub(super) fn power(k: i64, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condit
         }
     }
     real
+}
+
+/// Whether `t`, simplified (i² is −1), still has both i and a parameter.
+fn with_i_and_a_letter(t: &Expr) -> bool {
+    let t = simplify(t).expr;
+    let mut stack = vec![&t];
+    while let Some(e) = stack.pop() {
+        if matches!(e, Expr::Const(Constant::I)) {
+            return !free_vars(&t).is_empty();
+        }
+        stack.extend(children(e));
+    }
+    false
 }

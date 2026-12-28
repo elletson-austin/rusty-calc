@@ -151,6 +151,8 @@ fn a_domain_may_end_inside_the_range() {
     assert_eq!(all_of("solve(asin(x) = 1 - x, x, -5, 5)"), 1);
     assert_eq!(all_of("solve(acos(x) = x, x, -5, 5)"), 1);
     assert_eq!(all_of("solve(sqrt(x - 1)*ln(5 - x) = cos(x), x, -10, 10)"), 2);
+    // ln x + 1/x beside 0: the quotient x*ln x + 1 over x, bounded term by term
+    assert_eq!(all_of("solve(ln(x) + 1/x = 3, x, -10, 10)"), 1);
     // the range starts at the edge
     assert_eq!(all_of("solve(sqrt(x) = cos(x), x, 0, 10)"), 1);
     // a root of the factor outside the domain isn't one
@@ -168,8 +170,6 @@ fn a_root_at_the_edge_of_a_domain_is_never_claimed_complete() {
     }
     // x^x has a value at some points of the negative half only
     assert!(shown("solve(x^x = 1/4, x, -5, 5)").starts_with("roots found in"));
-    // ln x + 1/x is -∞ + ∞ to intervals beside 0
-    assert!(shown("solve(ln(x) + 1/x = 3, x, -10, 10)").starts_with("roots found in"));
 }
 
 #[test]
@@ -177,6 +177,9 @@ fn cube_roots_and_steps() {
     assert_eq!(all_of("solve(cbrt(x) = cos(x), x, -10, 10)"), 1);
     assert_eq!(all_of("solve(floor(x) = 10*x + 1/3, x, -5, 5)"), 1);
     assert_eq!(all_of("solve(ceil(x) = 10*x - 1/3, x, -5, 5)"), 1);
+    // a root where cbrt or abs has a corner: f goes one way through it
+    assert_eq!(all_of("solve(x*ln(x) = cbrt(2*x - 2), x, 0, 5)"), 2);
+    assert_eq!(all_of("solve(3*x + abs(x - 1) = 3, x, -5, 5)"), 1);
     assert_eq!(all_of("solve(sign(x) = 3*x - 5 + cos(x)/9, x, -5, 5)"), 1);
     // a jump from one side of 0 to the other is not a root, and not claimed either way
     assert!(count("floor(x) - x + 1/2", "-2", "2").is_err());

@@ -1237,3 +1237,36 @@ double angle (C4n's `angles.rs`): nothing to add.
 **Left.** `ln(x^2) = 2` gives `sqrt(e^2)`: Canon keeps a root of a power of a positive
 constant (`(2^2)^(1/2)` is 2, `sqrt(e^2)` is as written), which is simplify's to fix.
 `(-2)^x = 1` and `a*(-2)^x = 0` have no exact method.
+
+## Round 34's solve, as built (2026-12-27)
+
+**Negative bases** (`cas/isolate/exponential.rs`). The program's meaning (domain.md, the
+evaluator): a negative base has a real power only at a whole exponent. So c^u = t with c < 0
+exact is u = k for the whole k with |c|^k = |t| and (−1)^k the sign of t, and nothing else:
+`(-2)^x = 4` is `x = 2`, `= -8` is `x = 3`, `= 3` and `= 8` are "no real solutions",
+`(-2)^(x^2) = 16` is `x = -2 or x = 2`, `(-2)^sin(x) = 1` is `x = pi*n`. Still "can't solve":
+a t that isn't an exact number (`= a`, `= sqrt(2)`), c = −1 with t = ±1 (every even or odd k),
+and a |t| of more than 64 bits that the powers tried don't reach.
+
+**"None" for a ≠ 0 only.** `a*2^x = 0` said "no real solutions", and `a*sqrt(x) + a = 0` "no
+solutions": undoing divided by a, found nothing and dropped the condition. Now what was divided
+by goes to `Solutions::nonzero` when no case is left, and the special case follows:
+`no real solutions {a ≠ 0}; for a = 0: every x`.
+
+**x^k = t with i and a letter in t, k ≥ 3** (`x^3 = a*i`) is left unsolved. The listed
+conditions (`{a*i < 0}`) hold for no real a, so the roots under them read as all of them and
+weren't. Right roots need the argument of t, which no condition says (a real is not a
+condition here). k = 2 (`±sqrt(i*a) {i*a ≥ 0}`, real roots only) is as before.
+
+**A curved family's members** cut to a range: an interval around u^(1/k) is now found by
+halving on exact k-th powers (`solve_range.rs`, `by_bisection`), not ln and exp
+(`solve(cos(x^3) = 1/2, x, 0, 5)`: 20 → 6 ms). The rest of the cost of a long list is
+`Precision::ln` (about 0.34 ms a call at 32 bits, ln 2 worked out again each time:
+`exact/interval.rs`).
+
+**Left.** An answer that is an interval and single roots (`(abs(x) + abs(x - 1) - 1)*(x - 3) =
+0`): two things are missing. `abs(x) + abs(x - 1) = 1` isn't solved at all (the sign split of
+`solve_methods.rs` takes one |u|), and `Solutions::everything` is "every x where …" instead
+of the roots, not beside them: it would be a list of intervals, printed with the roots
+(`words.rs`), with `join.rs` dropping the roots inside one, and `judge`, `solve_range.rs`,
+`solve_cases.rs` and `stationary.rs` each reading both.

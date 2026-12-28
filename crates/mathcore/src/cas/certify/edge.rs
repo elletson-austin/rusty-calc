@@ -143,12 +143,14 @@ pub(super) fn beside(
         }
         let range = edge.side(side)?;
         if let Some(den) = den {
-            let apart = enclose::over(den, precision(), var, &range).ok().and_then(|v| v.sign());
-            if apart.is_none() {
+            // not 0 on the side: all over it, or but at x₀ (the x under 1/x)
+            if edge.sign(den, &range).is_none() && edge.leaves_zero(den, &range, side).is_none() {
                 continue;
             }
         }
         if edge.smooth(num, &range, side)
+            // a denominator that is 0 at x₀ leaves f without a value there
+            && den.is_none_or(|den| edge.sign(den, &range).is_some())
             && is_zero_at(num, var, at)
             && enclose::zeros_inside(slope, precision(), var, &range) == Ok(Inside::NonZero)
         {

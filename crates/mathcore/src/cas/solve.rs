@@ -396,6 +396,10 @@ fn by_undoing(
             None => constant.push(condition.clone()),
         }
     }
+    // no root for a ≠ 0 says nothing of a = 0, which is a special case (`solve_cases.rs`)
+    if found.cases.is_empty() {
+        solutions.nonzero.clone_from(&found.divisors);
+    }
     solutions.not_real = found.not_real;
     solutions.unlisted_non_real = found.unlisted_non_real;
     let guards = found.guards.clone();

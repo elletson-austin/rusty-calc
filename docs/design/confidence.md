@@ -409,7 +409,7 @@ of floor, ceil or sign, or a zero of cbrt's argument, is never taken to hold a p
 
 - A root on the edge (`sqrt(x) = x*cos(x)` at 0, `asin(x) = pi/2`), or at a point where
   only isolated values exist (`x^x = 1/4` at −2).
-- −∞ + ∞ beside an edge (`ln(x) + 1/x = 3`), and 0·∞ where the other side reaches 0
+- −∞ + ∞ beside an edge (`ln(x) + 1/x = 3`; decided since round 34, below), and 0·∞ where the other side reaches 0
   (`x*ln(x) = -1/5`: x·ln x has no lower bound to intervals beside 0). A bound that knows
   x·ln x → 0, or the mean value form on one-sided boxes, would be needed.
 - A jump from one side of 0 to the other (`floor(x) = x - 1/2`): no root there, but the
@@ -442,9 +442,33 @@ decided by one of two things, for δ = 2^-1 down to 2^-20:
 
 The rest of the box, outside the neighbourhood, goes back to the search.
 
-**Left** (all "can't tell"): flat at the edge (`x^(3/2) = x*sin(x)`: f′ → 0), `ln(x) + 1/x`
-(−∞ + ∞), an edge that isn't rational (`sqrt(x^2 - 2)`), a limit at a point other than 0,
-isolated values, a jump that changes the sign.
+**Round 34: not fifty cuts first.** Halving a box over such an edge went on until it was too
+narrow (47 cuts, each dearer than the last: `asin(x) = pi*x/2` took 160 ms, now 18). Once a
+box holding an edge is stuck and no wider than 1/16, `certify` decides a box 2^-56 beside
+the edge. Every box the halving could reach holds it, so when it can't be decided neither
+can they, and the neighbourhood is carved at once. The question isn't charged, and the work
+allowed afterwards includes what the cuts would have cost, so what was proven before still
+is. A range that halving does decide goes as it did.
+
+**Round 34: a denominator that is 0 at the edge only** (the x under `ln(x) + 1/x`, which the
+quotient puts there) no longer stops the bounds: f has no value at x₀ then, and num = x·ln x +
+1 − 3x is bounded term by term. `ln(x) + 1/x = 3` is "all".
+
+**Round 34: corners** (`cas/certify/corner.rs`). |u| and ∛u have no derivative where u = 0,
+so a root there was never proven (`x*ln(x) = cbrt(2x - 2)` at 1: 450 ms, "found"; now 47 ms,
+"all"). A function continuous on a box whose derivative has one sign wherever it has a value,
+and has one at all but finitely many points, goes one way: the signs at the ends decide. u
+must be a polynomial, everything else smooth on the box. The sign is read by the intervals as
+max(f′, 0) or min(f′, 0) never being 0; the slope of |u| is read as sign u, not u/|u|.
+
+**Left** (all "can't tell"):
+
+- Flat at the edge (`x^(3/2) = x*sin(x)`: f′ → 0 at 0). f = x·(√x − sin x), whose second
+  factor is 0 there too, so proving it positive needs sin x ≤ x, a bound on a function's
+  leading term (Taylor with remainder) that the intervals don't have.
+- An edge that isn't rational (`sqrt(x^2 - 2)`), a limit at a point other than 0, isolated
+  values, a jump that changes the sign, a root at the corner of a |u| whose slopes have two
+  signs.
 
 ## V2 as built (2026-12-25), two equations in two unknowns
 

@@ -7074,3 +7074,65 @@ proptest! {
         }
     }
 }
+
+proptest_divided! { 8;
+    /// A corner inside the range (∛u, |u|) is proven through only where the function goes
+    /// one way: "all the roots" misses none.
+    #[test]
+    fn all_the_roots_through_a_corner_are_all_of_them(
+        left in prop::sample::select(vec![
+            "x*ln(x)", "x", "x^3 - x", "sin(x)", "e^x - 3", "sqrt(x + 2)", "asin(x/4)", "atan(x)",
+        ]),
+        corner in prop::sample::select(vec![
+            "cbrt(2*x - 2)", "cbrt(x)", "abs(x - 1)", "abs(x^2 - 1)", "cbrt(x^2 - 1)",
+            "x*abs(x)", "cbrt(x - 1)*abs(x + 1)", "cbrt((x - 1)^2)",
+        ]),
+        by in prop::sample::select(vec![-3i64, -2, -1, 1, 2, 3]),
+        shift in -3i64..4,
+    ) {
+        let f = format!("{left} - ({by})*{corner} - ({shift})/2");
+        let answer = solve_between(&f, -4, 4);
+        if let mathcore::Verdict::Found(found) = &answer
+            && let mathcore::Solved::Numeric(n) = &found.value
+            && n.all
+        {
+            roots_match_a_scan(&f, -4, 4, &n.roots)?;
+        }
+        if let mathcore::Verdict::None(_) = &answer {
+            roots_match_a_scan(&f, -4, 4, &[])?;
+        }
+    }
+
+    /// (−c)^(x + s) = ±c^k: x = k − s where k has the sign's parity, else no real x.
+    #[test]
+    fn a_negative_base_has_its_whole_power_or_none(
+        base in prop::sample::select(vec![(2i64, 1i64), (3, 1), (5, 1), (1, 2), (3, 2)]),
+        k in -6i64..7,
+        s in -3i64..4,
+        negative in any::<bool>(),
+    ) {
+        let (p, q) = base;
+        let (top, bottom) = if k >= 0 { (p, q) } else { (q, p) };
+        let n = k.unsigned_abs() as u32;
+        let sign = if negative { "-" } else { "" };
+        let value = format!("{sign}{}/{}", top.pow(n), bottom.pow(n));
+        let text = format!("solve((-{p}/{q})^(x + ({s})) = {value}, x)");
+        let expected = if (k % 2 != 0) == negative {
+            format!("x = {}", k - s)
+        } else {
+            "no real solutions".to_string()
+        };
+        prop_assert_eq!(solve_text(&text), expected, "{}", text);
+    }
+
+    /// A parameter times a function with no root: none only where it isn't 0.
+    #[test]
+    fn a_parameter_times_a_function_without_roots_keeps_its_zero_case(
+        f in prop::sample::select(vec!["2^x", "e^x", "(2^x + 1)", "(cos(x) - 2)", "(abs(x) + 1)"]),
+        shift in -3i64..4,
+    ) {
+        let text = format!("solve((a - ({shift}))*{f} = 0, x)");
+        let answer = solve_text(&text);
+        prop_assert!(answer.contains("every x"), "{}: {}", text, answer);
+    }
+}

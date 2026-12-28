@@ -21,19 +21,23 @@
 
 mod angles;
 pub(crate) mod coefficients;
+mod exponential;
 mod power;
 
 use std::cmp::Ordering;
 
 pub(crate) use angles::{acos_of, atan_of, cosine_at, multiple_of_pi, sine_at};
 use angles::{asin_of, cos_of, sin_of, tan_of, tangent_at};
+use exponential::{exact_log, log_to_base, negative_base, turned_over};
 use power::power;
 
 use crate::cas::canon::Canon;
 use crate::cas::simplify::{decided, simplify};
 use crate::exact::Rational;
 use crate::lang::error::{MathError, Result};
-use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, MAX_DEPTH, Rel, children, depth, size};
+use crate::lang::expr::{
+    BinOp, Condition, Constant, Expr, Func, MAX_DEPTH, Rel, children, depth, free_vars, size,
+};
 use crate::lang::number::Number;
 
 /// At most this many cases at once: each ± and each pair of families doubles them.
@@ -61,6 +65,9 @@ pub(crate) struct Isolated {
     /// Whether a power u^k = t (|k| ≥ 3) was undone: it has k roots in ℂ and undoing gives
     /// the real ones, so the answer must say the rest exist (non-real, not listed).
     pub unlisted_non_real: bool,
+    /// What a step divided by that may be 0, a parameter's: with no case left, "none" is
+    /// only for the values where it isn't (`a·2^x = 0` holds for every x at a = 0).
+    pub divisors: Vec<Expr>,
     /// The roots in ℂ that aren't real, which are listed for the cube roots of a number
     /// (r·(−1 ± √3i)/2: `power`) and carried through the plain steps after it.
     pub non_real: Vec<Case>,
@@ -91,6 +98,7 @@ pub(crate) fn isolate(lhs: &Expr, rhs: &Expr, x: &str) -> Result<Option<Isolated
         guards: Vec::new(),
         not_real: false,
         unlisted_non_real: false,
+        divisors: Vec::new(),
         non_real: Vec::new(),
     };
     // each step goes one level down the tree: at most as many steps as it has levels
@@ -160,6 +168,8 @@ enum Undo {
     Cube,
     /// c^u = t, c > 0 and c ≠ 1 (e^u when `None`): u = ln(t)/ln(c), where t > 0.
     Exponential(Option<Expr>),
+    /// c^u = t, c an exact number below 0: (−2)^u has a real value only at a whole u.
+    NegativeBase(Rational),
     /// ln(u) = t: u = e^t.
     Log,
     /// |u| = t: u = ±t, where t ≥ 0.
@@ -221,6 +231,9 @@ fn undoing<'a>(node: &'a Expr, x: &str, guards: &mut Vec<Condition>) -> Option<(
                     }
                 }
                 BinOp::Pow if other == Expr::Const(Constant::E) => Undo::Exponential(None),
+                BinOp::Pow if exact(&other).is_some_and(|c| c.signum() < 0) => {
+                    Undo::NegativeBase(exact(&other)?)
+                }
                 BinOp::Pow => {
                     // a base known not to be positive, or to be 1, can't be undone
                     let fails = |c: Condition| decided(&c) == Some(false);
@@ -305,12 +318,21 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
         }
         found.integer = Some(if x == "n" { "k" } else { "n" }.to_string());
     }
+    if let Undo::Over(c) = undo
+        && !free_vars(c).is_empty()
+        && decided(&Condition::NonZero(c.clone())) != Some(true)
+    {
+        found.divisors.push(c.clone());
+    }
     let n = found.integer.clone();
     let mut cases = Vec::new();
     let mut non_real = Vec::new();
     for case in std::mem::take(&mut found.cases) {
         let mut needs = Needs::default();
         let next = undo_one(undo, case.root.clone(), n.as_deref(), &mut needs);
+        if needs.unknown {
+            return Ok(false);
+        }
         found.not_real |= needs.not_real;
         found.unlisted_non_real |= needs.unlisted_non_real && !needs.fails;
         if needs.fails {
@@ -351,6 +373,7 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
             | Undo::Root(_)
             | Undo::Cube
             | Undo::Exponential(_)
+            | Undo::NegativeBase(_)
             | Undo::Log
             | Undo::Abs
             | Undo::Periodic(_)
@@ -383,6 +406,7 @@ fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
         | Undo::Root(_)
         | Undo::Cube
         | Undo::Exponential(_)
+        | Undo::NegativeBase(_)
         | Undo::Log
         | Undo::Abs
         | Undo::Periodic(_)
@@ -423,6 +447,8 @@ struct Needs {
     fails: bool,
     not_real: bool,
     unlisted_non_real: bool,
+    /// The step can't say what u is, so the equation isn't undone.
+    unknown: bool,
     /// The non-real roots a step lists beside its real ones (`power`), each with its own
     /// conditions.
     complex: Vec<(Expr, Vec<Condition>)>,
@@ -501,6 +527,7 @@ fn undo_one(undo: &Undo, t: Expr, n: Option<&str>, needs: &mut Needs) -> Vec<(Ex
                 None => log_to_base(t, c),
             })
         }
+        Undo::NegativeBase(c) => negative_base(c, &t, needs),
         Undo::Log => one(exp_of(t)),
         Undo::Abs => plus_or_minus(t.clone(), t, needs, false),
         Undo::Periodic(wave) => {
@@ -643,22 +670,6 @@ fn inverse(f: Inverse, t: Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condition>)
 
 // ---- small pieces -----------------------------------------------------------------
 
-/// ln(t)/ln(c) for a base c that isn't e, with one sign in front: log₁⸝₂(3) is −ln 3/ln 2.
-fn log_to_base(t: Expr, c: &Expr) -> Expr {
-    let ((t_turned, over), (c_turned, under)) = (turned_over(t), turned_over(c.clone()));
-    let quotient = div(ln_of(over), Expr::call(Func::Ln, under));
-    if t_turned == c_turned { quotient } else { Expr::negate(quotient) }
-}
-
-/// 1/t and true for an exact t between 0 and 1, whose log is written −ln(1/t) as Canon does
-/// (`canon/rules.rs`); else t and false.
-fn turned_over(t: Expr) -> (bool, Expr) {
-    match exact(&t).filter(|r| r.signum() > 0 && *r < Rational::ONE).and_then(|r| r.recip()) {
-        Some(r) => (true, Expr::Num(Number::Exact(r))),
-        None => (false, t),
-    }
-}
-
 /// ln(t), with ln(e^u) = u, and −ln(1/t) for a number below 1.
 fn ln_of(t: Expr) -> Expr {
     let (turned, t) = turned_over(t);
@@ -704,33 +715,6 @@ fn exp_of(t: Expr) -> Expr {
         return div(Expr::int(1), (**u).clone());
     }
     Expr::bin(BinOp::Pow, Expr::Const(Constant::E), t)
-}
-
-/// The whole k with c^k = t, for exact c and t > 0 (c ≠ 1): 2^x = 8 is x = 3, not
-/// ln(8)/ln(2). Tried up to |k| = 64, while c^k is no bigger than t.
-fn exact_log(c: &Expr, t: &Expr) -> Option<i64> {
-    let (c, t) = (exact(c)?, exact(t)?);
-    if c.signum() <= 0 || t.signum() <= 0 || c == Rational::ONE {
-        return None;
-    }
-    if t == Rational::ONE {
-        return Some(0);
-    }
-    let height = |q: &Rational| q.numer().bits() + q.denom().bits();
-    let mut power = Rational::ONE;
-    for k in 1..=64 {
-        power = power.checked_mul(&c)?;
-        if power == t {
-            return Some(k);
-        }
-        if power.recip()? == t {
-            return Some(-k);
-        }
-        if height(&power) > height(&t) {
-            return None;
-        }
-    }
-    None
 }
 
 /// The exact number `e` is, if it is one.

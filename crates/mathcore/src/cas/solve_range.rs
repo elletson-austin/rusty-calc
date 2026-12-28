@@ -9,6 +9,7 @@
 //! condition. Roots in ℂ aren't in a real range.
 
 use crate::cas::calculus::substitute;
+use crate::cas::canon::Canon;
 use crate::cas::decimals::with_decimals;
 use crate::cas::enclose::{MAX_SERIES, over, series};
 use crate::cas::isolate::MAX_CASES;
@@ -19,7 +20,7 @@ use crate::cas::solve_preimage::numbers_reaching;
 use crate::exact::{Integer, Interval, Precision, Rational};
 use crate::lang::cause::SearchedRange;
 use crate::lang::error::Result;
-use crate::lang::expr::{Condition, Expr, Rel, free_vars};
+use crate::lang::expr::{BinOp, Condition, Expr, Rel, free_vars};
 use crate::lang::number::Number;
 use crate::lang::verdict::{Proof, Verdict};
 
@@ -88,16 +89,61 @@ fn restricted(mut s: Solutions, range: &Range<'_>) -> Result<Solutions> {
     Ok(s)
 }
 
-/// A listed root and an interval around it, when it has one: worked out once, since a
-/// fractional power costs a millisecond.
+/// A listed root and an interval around it, when it has one: worked out once.
 type Placed = (Expr, Option<Interval>);
 
 fn placed(root: Expr) -> Placed {
     let value = unguarded(root.clone()).0;
     let around = (series(&value) <= MAX_SERIES)
-        .then(|| over(&value, Precision::new(32), "n", &Interval::point(Rational::ZERO)).ok())
+        .then(|| {
+            by_bisection(&value)
+                .or_else(|| over(&value, Precision::new(32), "n", &Interval::point(Rational::ZERO)).ok())
+        })
         .flatten();
     (root, around)
+}
+
+/// The most halvings of `by_bisection`: past 32 bits of the root.
+const HALVINGS: u32 = 34;
+
+/// An interval around ±u^(1/k), 3 ≤ k ≤ 8, u proven above 0: by halving an interval on
+/// exact k-th powers, a tenth of the time of the series for ln and exp (a curved family's
+/// members are mostly such roots, forty of them on every keystroke).
+fn by_bisection(value: &Expr) -> Option<Interval> {
+    if let Expr::Neg(root) = value {
+        return Some(by_bisection(root)?.neg());
+    }
+    let Expr::Bin(BinOp::Pow, u, exponent) = value else { return None };
+    let exponent = Canon::of(exponent)?.exact_number()?;
+    let k = exponent.recip()?.to_integer()?.to_i64().filter(|k| (3..=8).contains(k))?;
+    if series(u) > MAX_SERIES {
+        return None;
+    }
+    let under = over(u, Precision::new(48), "n", &Interval::point(Rational::ZERO)).ok()?;
+    if under.lo().signum() <= 0 {
+        return None;
+    }
+    let k = i32::try_from(k).ok()?;
+    // 2^(e−1) < v < 2^(e+1) for v's bits e, so its k-th root is within these
+    let bound = |v: &Rational, up: bool| -> Option<Rational> {
+        let e = i64::try_from(v.numer().bits()).ok()? - i64::try_from(v.denom().bits()).ok()?;
+        let e = i32::try_from(e).ok()?;
+        let (mut lo, mut hi) = (
+            Rational::integer(2).pow((e - 1).div_euclid(k))?,
+            Rational::integer(2).pow((e + 1).div_euclid(k) + 1)?,
+        );
+        let half = Rational::new(1, 2)?;
+        for _ in 0..HALVINGS {
+            let middle = lo.checked_add(&hi)?.checked_mul(&half)?;
+            if middle.pow(k)? <= *v {
+                lo = middle;
+            } else {
+                hi = middle;
+            }
+        }
+        Some(if up { hi } else { lo })
+    };
+    Interval::new(bound(under.lo(), false)?, bound(under.hi(), true)?)
 }
 
 /// `roots` and those of `more` that aren't among them; `None` when that is over `MAX_CASES`,
@@ -236,7 +282,6 @@ fn members(family: &Expr, range: &Range<'_>) -> Result<Option<Vec<Placed>>> {
 fn linear_numbers(parts: &Family, range: &Range<'_>) -> Option<Vec<i64>> {
     // n = (x − offset)/period at both ends of the range, whichever way it runs
     let at = |end: &Expr| {
-        use crate::lang::expr::BinOp;
         let from_offset = Expr::bin(BinOp::Sub, end.clone(), parts.offset.clone());
         enclosed(&Expr::bin(BinOp::Div, from_offset, parts.period.clone()))
     };
