@@ -529,3 +529,40 @@ x³ − 3xy + y³ 0.6 → 0.8 ms; a pendulum 0.2 → 0.3 ms. A surface it can't 
   cap; about twice the work proves it, with 4 points the search missed.
 - Corners and jumps at a zero (|x| in a rate), and the functions with no range here
   (gamma, erf, the inverse functions besides asin, acos, atan).
+
+## Known signs clip, as built (round 35)
+
+The critical points of ln x − x²/2 + y² are now "all": one saddle at (1, 0). Its partial 1/x
+was read on both sides of 0; the domain says x > 0.
+
+**The rule.** Each u > 0 or u ≥ 0 among the domain's conditions (`simplify::domain`, either
+way round) says u is never below 0 where the function has a value. An operation in the tape
+whose canonical form is u's or −u's has its range over a box cut to that side, closed at 0.
+A range cut to nothing means the box has no point of the domain.
+
+**Only to exclude.** A box is read as before, uncut. Where that doesn't settle it, and some
+range reaches past its side, f and g are run again cut (`Tape::clip`, `enclose/tape/signs.rs`),
+into a list of their own that is only asked whether there is no zero. The values a zero is
+claimed from, the flags `whole` and `smooth`, the operator and the mean value forms never see
+a cut range. The second run counts in the work; the caps are unchanged.
+
+**Checked** (release, a scratch test, not kept): 2100 random surfaces with ln, √ and
+fractional powers, shifted and mirrored, 400 of them restricted by `{u > 0}` and the like,
+about 1380 of them "all", each held against Newton from 62,000 starts crowded onto the edges:
+no zero outside a proven box, no proven box without one. On 600 of the surfaces "all" went
+from 252 to 399, and none that was "all" before changed. Without a domain the searches take
+what they took (within 3%, timing noise). With one, setting up costs up to about 0.03 ms
+more, and a surface that stopped at its first edge may now be searched further: at worst from
+0.3 ms to 31 ms, ending at the cap.
+
+**What it leaves** (all "can't tell").
+
+- A partial that writes the edge another way: ln(2x − 4), ln(x/2) and ln(x − 1/3) say
+  u > 0 for a u that their partials, read as 1/(x − 2) and so on, don't contain; ln(x²)
+  gives x² > 0 and the partial 2/x.
+- A sign of a product says nothing of its factors: ln(x·y) − x − y (ln x + ln y − x − y is
+  "all").
+- Conditions with no 0 on a side ({x > 1}, −1 ≤ x ≤ 1), and `≠`.
+- An edge where f and g both may be 0 however it is cut: ln(x² + y²) − x at the origin,
+  √x·y − x along x = 0, and a zero on the domain's own edge (x² + y² {x ≥ 0}).
+- Equilibria give the proof no domain, so no signs are known there.

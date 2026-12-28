@@ -6,11 +6,21 @@
 //! `inside.rs`: the range it takes there (an end may be infinite), or that it has no value
 //! anywhere on the box; whether it has one all over; and whether it is differentiable all
 //! over, which is what an existence proof needs.
+//!
+//! The function's domain may give the signs of some operations (u > 0 under ln u); `clip`
+//! (`tape/signs.rs`) runs the list again with each cut to its side of 0, which may show that
+//! a box holds no zero of anything, and nothing else (confidence.md, "Known signs clip").
 
+use crate::cas::canon::Canon;
 use crate::exact::{Dyadic, Span};
 use crate::lang::cause::Cause;
 use crate::lang::expr::{BinOp, Condition, Constant, Expr, Func, Func2, Rel};
 use crate::lang::number::Number;
+
+mod signs;
+
+pub(crate) use signs::Clip;
+use signs::Side;
 
 /// The most operations in one tape.
 const MAX_OPS: usize = 1500;
@@ -251,6 +261,10 @@ enum Op {
 pub(crate) struct Tape {
     names: [String; 2],
     ops: Vec<Op>,
+    /// Each expression known not to be below 0, and its negative.
+    facts: Vec<(Canon, Canon)>,
+    /// The operations a fact is about, in order.
+    signs: Vec<(Slot, Side)>,
 }
 
 /// Where an expression's value is in what a run gives.
@@ -258,7 +272,7 @@ pub(crate) type Slot = usize;
 
 impl Tape {
     pub(crate) fn new(names: [&str; 2]) -> Tape {
-        Tape { names: names.map(str::to_string), ops: Vec::new() }
+        Tape { names: names.map(str::to_string), ops: Vec::new(), facts: Vec::new(), signs: Vec::new() }
     }
 
     /// How many operations are read so far: a run up to here gives every slot below it.
@@ -283,9 +297,20 @@ impl Tape {
         Ok(self.ops.len() - 1)
     }
 
-    /// Reads `e`. Trees are at most `MAX_DEPTH` deep, so this is bounded; it only
-    /// dispatches, to keep the recursion's frames small.
+    /// Reads `e`. Trees are at most `MAX_DEPTH` deep, so this is bounded.
     pub(crate) fn read(&mut self, e: &Expr) -> Result<Slot, Cause> {
+        let before = self.ops.len();
+        let at = self.operation(e)?;
+        // a new operation: see whether a fact is about it
+        if at >= before && !self.facts.is_empty() {
+            self.note_sign(e, at);
+        }
+        Ok(at)
+    }
+
+    /// Reads `e`'s parts and then its own operation; it only dispatches, to keep the
+    /// recursion's frames small.
+    fn operation(&mut self, e: &Expr) -> Result<Slot, Cause> {
         match e {
             Expr::Num(Number::Exact(q)) => {
                 let span = Span::around(q).ok_or(Cause::ProofNumbersTooBig)?;

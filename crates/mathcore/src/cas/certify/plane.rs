@@ -23,7 +23,10 @@
 //! domain) makes the whole search "can't tell": part of a rectangle is never claimed.
 //!
 //! The intervals are `exact::Span`'s short ones (`enclose/tape.rs`), so that thousands of
-//! boxes cost little. An exponential factor shared by every term of f is divided out first:
+//! boxes cost little. Where the domain gives a sign (x > 0 under ln x), a box's ranges are
+//! cut to it to show that it holds no zero; a zero is only ever claimed from the uncut ones,
+//! which need a value all over the box. An exponential factor shared by every term of f is
+//! divided out first:
 //! it is never 0, and its range over a box far from 0 would hide the sign of the rest.
 //!
 //! Bounded: at most `MAX_BOXES` boxes and `MAX_WORK` operations, expressions of at most
@@ -31,10 +34,12 @@
 
 use crate::cas::calculus::diff;
 use crate::cas::certify::form::{with_exp, without_exp_factor};
-use crate::cas::enclose::{Slot, Tape, Value};
+use crate::cas::enclose::{Clip, Slot, Tape, Value};
+use crate::cas::simplify;
 use crate::exact::{Dyadic, Interval, Rational, Span};
 use crate::lang::cause::Cause;
-use crate::lang::expr::{Expr, size};
+use crate::lang::expr::{Condition, Expr, Rel, size};
+use crate::lang::number::Number;
 use crate::lang::verdict::CantTell;
 
 /// The most boxes looked at.
@@ -101,6 +106,8 @@ struct Search {
     /// The operations up to f and g: what a first look takes.
     first: usize,
     values: Vec<Value>,
+    /// The values up to f and g with the domain's signs, when they were asked for.
+    cut: Vec<Value>,
     spent: usize,
     /// A zero's box this narrow each way isn't shrunk further.
     fine: [Dyadic; 2],
@@ -253,6 +260,29 @@ fn without(x: Box2, cover: Box2) -> Option<Vec<Box2>> {
     Some(parts)
 }
 
+/// What `domain`'s conditions say is never below 0 where `domain` has a value: u for each
+/// u > 0 or u ≥ 0, written either way round. A `≠` or a comparison without a 0 says nothing.
+fn never_below_zero(domain: &Expr) -> Vec<Expr> {
+    let zero = |e: &Expr| matches!(e, Expr::Num(Number::Exact(q)) if q.signum() == 0);
+    let mut known = Vec::new();
+    for condition in simplify::domain(domain).unwrap_or_default() {
+        let Condition::Compare { sides, ops } = condition else { continue };
+        for (pair, op) in sides.windows(2).zip(ops) {
+            let [a, b] = pair else { continue };
+            let (high, low) = match op {
+                Rel::Greater | Rel::GreaterEq => (a, b),
+                Rel::Less | Rel::LessEq => (b, a),
+            };
+            if zero(low) {
+                known.push(high.clone());
+            } else if zero(high) {
+                known.push(Expr::Neg(Box::new(low.clone())));
+            }
+        }
+    }
+    known
+}
+
 /// The box around `center` with half-width `radius` in each direction.
 fn around(center: [Dyadic; 2], radius: [Dyadic; 2]) -> Option<Box2> {
     let one = |c: Dyadic, r: Dyadic| Some(Span { lo: c.add(r.neg(), false)?, hi: c.add(r, true)? });
@@ -268,6 +298,9 @@ impl Search {
         let written = f.map(with_exp);
         let f = [0, 1].map(|i| without_exp_factor(&written[i]));
         let mut tape = Tape::new(names);
+        for u in domain.map(never_below_zero).unwrap_or_default() {
+            tape.assume_not_below_zero(&with_exp(&u));
+        }
         let mut domain: Vec<Slot> =
             domain.map(|e| tape.read(&with_exp(e))).transpose()?.into_iter().collect();
         // what is divided out may have no value somewhere: e^(ln x) is 0 nowhere, but
@@ -296,6 +329,7 @@ impl Search {
             jacobian,
             first,
             values: Vec::new(),
+            cut: Vec::new(),
             spent: 0,
             fine: [Dyadic::ZERO; 2],
             covers: Vec::new(),
@@ -311,6 +345,21 @@ impl Search {
 
     fn spent_out(&self) -> bool {
         self.spent > MAX_WORK || self.zeros.len() > MAX_BOXES / 8
+    }
+
+    /// Whether the domain's signs show that there is no zero in `x`, whose values up to f
+    /// and g are in `values`. Nothing else is read from the cut ones.
+    fn cut_away(&mut self, x: Box2) -> bool {
+        match self.tape.clip(x, self.first, &self.values, &mut self.cut) {
+            Clip::Uncut => false,
+            Clip::Empty => true,
+            Clip::From(from) => {
+                self.spent += self.tape.work(self.first) - self.tape.work(from);
+                let nothing = |at: &Slot| self.cut[*at].range.is_none();
+                self.domain.iter().any(nothing)
+                    || self.functions.iter().any(|&at| self.cut[at].range.is_none_or(|r| r.excludes_zero()))
+            }
+        }
     }
 
     /// Decides one box if it can.
@@ -334,6 +383,9 @@ impl Search {
             }
             whole &= v.whole;
             smooth &= v.smooth;
+        }
+        if self.cut_away(x) {
+            return Look::NoZero;
         }
         if !whole {
             return Look::Unknown(Stuck::Edge, None);
