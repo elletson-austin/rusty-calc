@@ -259,6 +259,10 @@ impl Splitter<'_> {
             return self.push(lo, hi, Some(simplify(e).to_expr()), case);
         }
         let ds: Vec<Expr> = found.iter().flat_map(|node| deciding(node, x)).collect();
+        // a floor or ceil in what decides may jump anywhere
+        if ds.iter().any(|d| jumps(d, x)) {
+            return None;
+        }
         let points = if self.letter.is_some() || ds.iter().any(|d| lettered(d, x)) {
             self.letter_points(&ds, lo, hi)?
         } else {
