@@ -247,7 +247,7 @@ impl Roots {
             Some(Verdict::None(_)) => return false,
             Some(Verdict::CantTell(_)) | None => exact,
         };
-        left.intervals |= exact.everything.is_some();
+        left.intervals |= exact.everything.is_some() || !exact.intervals.is_empty();
         for root in &exact.roots {
             match value_of(root) {
                 Some(r) => roots.push(r),

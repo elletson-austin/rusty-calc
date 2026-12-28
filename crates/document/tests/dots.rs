@@ -163,3 +163,14 @@ fn only_a_solve_rows_plus_offers_dots() {
     assert_eq!(plot(&added.doc).label(), "solve(x^2 = 2, x)");
     assert_eq!(added.doc.entries()[1].line.text, "dots");
 }
+
+/// Whole intervals of solutions have no dots; a root beside one does.
+#[test]
+fn intervals_of_solutions_are_left_out_with_a_note() {
+    let view = (-15.0, 15.0);
+    let (at, note) = dots("abs(x) + abs(x - 1) = 1, x", view);
+    assert_eq!((at, note.as_deref()), (Vec::new(), Some(INTERVALS)));
+    let (at, note) = dots("(abs(x) - x)*(x + 2) = 0, x", view);
+    near(&at, &[[-2.0, 0.0]]);
+    assert_eq!(note.as_deref(), Some(INTERVALS));
+}
