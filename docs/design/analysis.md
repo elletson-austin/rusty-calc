@@ -299,6 +299,7 @@ smooth lies under it.
 Found on the way, not fixed here (the CAS): `show integrate(floor(t), t, 0, 10.5)` prints
 `inf`, and `integrate(sign(t - 0.50001), t, -1, 2)` prints `nan`: the antiderivative has a /0.
 
-Not covered: the display column's six digits of a row's constant value (display.rs),
-`approx(…)` of an integral (work_out.rs) and a number defined by one (definitions/set.rs)
-still use the fixed rule and claim its digits.
+Not covered, outside this step's files: a number **defined** by an integral
+(`a = integrate(e^(-t^2), t, 0, 1000)`, definitions/set.rs) is still the fixed rule's, and
+`show a` prints it as `approx(0.8630713198681627)`; and the display column's six digits of
+a row's constant value (display.rs).
