@@ -178,7 +178,7 @@ fn read(shape: &mut Shape, base: &Expr, k: i64, t: &str) -> Option<Expr> {
     };
     let part = |n: i128| Rational::new(1, n);
     match base {
-        _ if *base == var(t) => t_to(&Rational::ONE),
+        Expr::Var(_) if *base == var(t) => t_to(&Rational::ONE),
         Expr::Call(Func::Sqrt, u) if **u == var(t) => t_to(&part(2)?),
         Expr::Call(Func::Cbrt, u) if **u == var(t) => t_to(&part(3)?),
         Expr::Bin(BinOp::Pow, u, r) if **u == var(t) => {
@@ -222,11 +222,13 @@ fn positive_square(e: &Expr, t: &str) -> Option<(Expr, Expr)> {
     }
     let square = simplify(&div(at_zero, leading.clone())).expr;
     // √(π²) is π, which simplify leaves as written
-    let b = match &square {
-        Expr::Bin(BinOp::Pow, b, two) if matches!(&**two, Expr::Num(n) if n.is_int(2)) && positive(b) => {
-            (**b).clone()
-        }
-        _ => simplify(&Expr::call(Func::Sqrt, square)).expr,
+    let b = if let Expr::Bin(BinOp::Pow, b, two) = &square
+        && matches!(&**two, Expr::Num(n) if n.is_int(2))
+        && positive(b)
+    {
+        (**b).clone()
+    } else {
+        simplify(&Expr::call(Func::Sqrt, square)).expr
     };
     Some((leading, b))
 }
