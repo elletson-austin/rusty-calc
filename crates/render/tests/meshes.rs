@@ -1271,13 +1271,13 @@ fn a_diagram_is_one_vertex_a_dot() {
     let mesh = plot_mesh(plot, region(10.0)).expect("a mesh");
     assert_eq!(plot_mesh(plot, region(0.1)), Some(mesh.clone()), "the GPU cuts it off");
     let Shape::Dots(dots) = &mesh.shape else { panic!("dots") };
-    // r = 2, 2.25, 2.5 settle below 0.6; 2.75 and 3 pass it and end before step 7
-    assert_eq!(dots.len(), 3 * 4);
+    // r = 2 and 2.25 settle below 0.6; from r = 2.5 on x_1 passes it, and the run ends there
+    assert_eq!(dots.len(), 2 * 4);
     assert!(dots.iter().all(|d| d.width == render::DIAGRAM_DOT && d.position[2] == 0.0));
     assert_eq!(dots[0].position[..2], [2.0, 0.5]);
     assert_eq!(
         mesh.note.as_deref(),
-        Some("2 of 5 runs end early: the condition no longer holds, or there's no next value")
+        Some("3 of 5 runs end early: the condition no longer holds, or there's no next value")
     );
     let side = Region::Plane { plane: Plane::Xz, h_range: (-1.0, 1.0), v_range: (-1.0, 1.0) };
     assert_eq!(plot_mesh(plot, side), None);
