@@ -547,3 +547,20 @@ fn a_zero_that_isnt_known_isnt_printed() {
     // known to the units and beyond: as ever
     assert_eq!(value("100*integrate(max(t, -t), t, -1, 2)"), "≈ 250");
 }
+
+/// The searches work out a function with a slow tail in it, so its proof reaches them
+/// (`numeric/measured.rs`).
+#[test]
+fn searches_over_a_slow_tail_keep_their_points() {
+    let tail = "integrate(sin(t)/(t + sqrt(t)), t, 0, inf)";
+    let surface = format!("f(x, y) = x^2 + y^2 + x*{tail}");
+    let system = format!("F(x, y) = (x - y*{tail}, y - 1)");
+    for (line, command, point) in [
+        (&surface, "critical(f)", "(x, y) ≈ (-0.342079, 0), z ≈ -0.117018: min"),
+        (&surface, "extrema(f, x^2 + y^2 = 1)", "(x, y) ≈ (1, 0), z ≈ 1.68416, λ ≈ 1.34208"),
+        (&system, "equilibria(F)", "(x, y) ≈ (0.684159, 1): unstable node"),
+    ] {
+        let said = printed(&[line], command);
+        assert!(said.contains(point), "{command}: {said}");
+    }
+}

@@ -8,12 +8,13 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use crate::cas::calculus::expand_calculus;
+use crate::cas::calculus::{expand_calculus, substitute};
 use crate::cas::integrate::fades;
 use crate::exact::Rational;
 use crate::lang::cause::{Cause, IntegralStop};
 use crate::lang::error::Result;
 use crate::lang::expr::{Expr, Func, Func2, children};
+use crate::lang::number::Number;
 use crate::lang::verdict::Verdict;
 use crate::numeric::adaptive::{self, Failure, Fineness, Sample, breakpoints, ordered};
 use crate::numeric::alternating;
@@ -58,10 +59,10 @@ impl Known {
 
 /// `f`, compiled with slot 0 left to the evaluator and then one input per entry of `inputs`
 /// (at least one), at those values with their errors, within a constant's work
-/// (numeric/measured.rs).
-pub(crate) fn at_inputs(f: &Compiled, inputs: &[Known]) -> Verdict<Estimate> {
+/// (numeric/measured.rs). `written` holds the expressions `f` came from.
+pub(crate) fn at_inputs(f: &Compiled, written: &[Expr], inputs: &[Known]) -> Verdict<Estimate> {
     let inputs: Vec<(String, Known)> = inputs.iter().map(|&known| (String::new(), known)).collect();
-    run::<f64>(f.root(), None, f.slot_count, &inputs, CONSTANT_BUDGET)
+    run::<f64>(f.root(), written, f.slot_count, &inputs, CONSTANT_BUDGET)
         .expect("with an input that has a value there is an estimate")
 }
 
@@ -99,16 +100,16 @@ pub(crate) fn estimate_within(
     inputs.extend(known.iter().map(|(name, _)| name.as_str()));
     Ok(if complex || known.iter().any(|(_, known)| known.value.im != 0.0) {
         let compiled = compile_complex(expr, &inputs)?;
-        run::<Complex>(compiled.root(), Some(expr), compiled.slot_count(), known, budget)
+        run::<Complex>(compiled.root(), std::slice::from_ref(expr), compiled.slot_count(), known, budget)
     } else {
         let compiled = compile(expr, &inputs)?;
-        run::<f64>(compiled.root(), Some(expr), compiled.slot_count, known, budget)
+        run::<f64>(compiled.root(), std::slice::from_ref(expr), compiled.slot_count, known, budget)
     })
 }
 
 fn run<V: Plain>(
     root: &Node,
-    written: Option<&Expr>,
+    written: &[Expr],
     slot_count: usize,
     known: &[(String, Known)],
     budget: f64,
@@ -122,9 +123,7 @@ where
     let mut slots = vec![Bounded::<V>::constant(0.0); slot_count];
     slots[0] = Bounded::constant(budget);
     slots[0].error = 0.0; // how many integrals are around the one being worked out
-    // a proof reads the calculus written out, as compiling does
-    let written = written.and_then(|expr| expand_calculus(expr).ok());
-    slots[0].written = written.as_ref();
+    slots[0].written = written;
     for (slot, (_, known)) in slots[1..].iter_mut().zip(known) {
         *slot = Bounded::new(V::of(known.value), known.error);
     }
@@ -192,13 +191,13 @@ pub(super) struct Bounded<'a, V> {
     value: V,
     error: f64,
     stop: Option<IntegralStop>,
-    /// The expression that was compiled, for the proof a slow tail needs: slot 0's only.
-    written: Option<&'a Expr>,
+    /// The expressions that were compiled, for the proof a slow tail needs: slot 0's only.
+    written: &'a [Expr],
 }
 
 impl<'a, V: Plain> Bounded<'a, V> {
     fn new(value: V, error: f64) -> Bounded<'a, V> {
-        Bounded { value, error, stop: None, written: None }
+        Bounded { value, error, stop: None, written: &[] }
     }
 
     /// The result of one operation: the errors carried through it, and its own rounding.
@@ -404,7 +403,13 @@ impl<'a, V: Plain> Scalar for Bounded<'a, V> {
 }
 
 impl<'a, V: Plain> Evaluate for Bounded<'a, V> {
-    fn integrate(f: &Node, slot: usize, lo: &Node, hi: &Node, slots: &mut [Bounded<'a, V>]) -> Bounded<'a, V> {
+    fn integrate(
+        f: &Node,
+        slot: usize,
+        lo: &Node,
+        hi: &Node,
+        slots: &mut [Bounded<'a, V>],
+    ) -> Bounded<'a, V> {
         let from = eval_node(lo, slots).real_bound();
         let to = eval_node(hi, slots).real_bound();
         if !(infinity_as_written(lo, from.value()) && infinity_as_written(hi, to.value())) {
@@ -503,7 +508,12 @@ impl Range {
 /// ∫ from `ends[0]` to `ends[1]` of f by the adaptive rule, the bounds' own errors counted.
 /// Out of `eval_node`'s frame.
 #[inline(never)]
-fn integral<'a, V: Plain>(f: &Node, slot: usize, ends: [Bounded<'a, V>; 2], slots: &mut [Bounded<'a, V>]) -> Bounded<'a, V>
+fn integral<'a, V: Plain>(
+    f: &Node,
+    slot: usize,
+    ends: [Bounded<'a, V>; 2],
+    slots: &mut [Bounded<'a, V>],
+) -> Bounded<'a, V>
 where
     Bounded<'a, V>: Evaluate,
 {
@@ -614,7 +624,13 @@ where
 
 /// f at t, counted against the work left; `None` when there is none, or an integral inside
 /// has stopped.
-fn sample_at<'a, V: Plain>(f: &Node, slot: usize, t: f64, work: f64, slots: &mut [Bounded<'a, V>]) -> Option<Sample>
+fn sample_at<'a, V: Plain>(
+    f: &Node,
+    slot: usize,
+    t: f64,
+    work: f64,
+    slots: &mut [Bounded<'a, V>],
+) -> Option<Sample>
 where
     Bounded<'a, V>: Evaluate,
 {
@@ -665,7 +681,8 @@ where
         return None;
     }
     // the lobes' sum is given only for an integral proven to converge
-    if !proven_to_fade(slots[0].written?, f, slot, start, way) {
+    let below: Vec<f64> = slots[..slot].iter().map(|s| s.value.complex().re).collect();
+    if !proven_to_fade(slots[0].written, f, &below, start, way) {
         return None;
     }
     let work = work_per_sample(f);
@@ -687,35 +704,70 @@ where
 
 /// Whether the integral whose integrand compiled to `f` is proven to converge out from
 /// `start` toward `way`·∞ (`cas/integrate/ends/fades.rs`). The expression is found by
-/// compiling each integral that is inside no other: one whose integrand names anything but
-/// its own variable doesn't compile, and neither does a constant known only to within an
-/// error, so nothing is proven of them.
+/// compiling each integral that is inside no other. The index of a sum around it is put in
+/// at its value, the one in its slot (`below`: the slots before the integral's). An
+/// integrand naming anything else, or a constant known only to within an error, doesn't
+/// compile, so nothing is proven of it.
 #[inline(never)]
-fn proven_to_fade(written: &Expr, f: &Node, slot: usize, start: f64, way: f64) -> bool {
+fn proven_to_fade(written: &[Expr], f: &Node, below: &[f64], start: f64, way: f64) -> bool {
+    // the calculus written out, as compiling does
+    let written: Vec<Expr> = written.iter().filter_map(|expr| expand_calculus(expr).ok()).collect();
     let mut found = Vec::new();
-    outermost_integrals(written, &mut found);
+    for expr in &written {
+        outermost_integrals(expr, &mut Vec::new(), &mut found);
+    }
     let Some(from) = Rational::from_f64(start) else { return false };
     let toward = if way > 0.0 { 1 } else { -1 };
     let mut any = false;
     // two that compile alike are one to the rule: each must be proven
-    found.into_iter().all(|(integrand, var)| {
-        let mut inputs = vec![""; slot];
+    found.into_iter().all(|(integrand, var, indices)| {
+        let Some(outside) = below.len().checked_sub(indices.len()) else { return true };
+        let mut inputs = vec![""; outside];
+        inputs.extend(&indices);
         inputs.push(var);
         let same = compile(integrand, &inputs).is_ok_and(|compiled| compiled.root() == f);
         any |= same;
-        !same || fades(integrand, var, &from, toward)
+        !same
+            || at_indices(integrand, var, &indices, &below[outside..])
+                .is_some_and(|integrand| fades(&integrand, var, &from, toward))
     }) && any
 }
 
-/// Each `integrate()` in `expr` that is inside no other, as (integrand, variable).
-fn outermost_integrals<'e>(expr: &'e Expr, found: &mut Vec<(&'e Expr, &'e str)>) {
-    if let Expr::Integrate { f, var, lo, hi } = expr {
-        found.push((f, var.as_str()));
-        outermost_integrals(lo, found);
-        outermost_integrals(hi, found);
-    } else {
-        for child in children(expr) {
-            outermost_integrals(child, found);
+/// `integrand` with each index around it at its value. An inner one hides an outer one of
+/// the same name, and the variable of integration hides them all.
+fn at_indices(integrand: &Expr, var: &str, indices: &[&str], values: &[f64]) -> Option<Expr> {
+    let mut put = integrand.clone();
+    for (name, &value) in indices.iter().zip(values).rev() {
+        if *name != var {
+            let value = Expr::Num(Number::Exact(Rational::from_f64(value)?));
+            put = substitute(&put, name, &value).ok()?;
+        }
+    }
+    Some(put)
+}
+
+/// An integral as (integrand, variable, the indices of the sums around it, outermost first).
+type Outermost<'e> = (&'e Expr, &'e str, Vec<&'e str>);
+
+/// Each `integrate()` in `expr` that is inside no other.
+fn outermost_integrals<'e>(expr: &'e Expr, indices: &mut Vec<&'e str>, found: &mut Vec<Outermost<'e>>) {
+    match expr {
+        Expr::Integrate { f, var, lo, hi } => {
+            found.push((f, var.as_str(), indices.clone()));
+            outermost_integrals(lo, indices, found);
+            outermost_integrals(hi, indices, found);
+        }
+        Expr::Sum { f, var, lo, hi, .. } => {
+            outermost_integrals(lo, indices, found);
+            outermost_integrals(hi, indices, found);
+            indices.push(var.as_str());
+            outermost_integrals(f, indices, found);
+            indices.pop();
+        }
+        _ => {
+            for child in children(expr) {
+                outermost_integrals(child, indices, found);
+            }
         }
     }
 }
