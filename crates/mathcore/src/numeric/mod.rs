@@ -22,6 +22,7 @@ pub(crate) mod find_constrained_space;
 pub(crate) mod find_critical;
 pub(crate) mod find_roots;
 pub(crate) mod find_space;
+pub(crate) mod float_field;
 pub(crate) mod grid;
 pub(crate) mod iterate;
 pub(crate) mod lanes;

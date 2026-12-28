@@ -38,9 +38,27 @@ pub(crate) struct Pivot<K> {
     pub inverse: Option<K>,
 }
 
+/// What a pivot is chosen among: the nonzero entries of one column, in the rows not used
+/// yet. At least one.
+#[derive(Debug)]
+pub(crate) struct Column<'a, K> {
+    rows: &'a [Vec<K>],
+    from: usize,
+    col: usize,
+}
+
+impl<'a, K: Field> Column<'a, K> {
+    /// Each candidate with its row, top first.
+    pub(crate) fn candidates(&self) -> impl Iterator<Item = (usize, &'a K)> {
+        let (rows, col) = (self.rows, self.col);
+        (self.from..rows.len()).map(move |i| (i, &rows[i][col])).filter(|(_, x)| !x.is_zero())
+    }
+}
+
 /// The first candidate: what an exact field takes.
-pub(crate) fn first<K>(candidates: &[(usize, &K)]) -> Pivot<K> {
-    Pivot { row: candidates[0].0, inverse: None }
+pub(crate) fn first<K: Field>(column: &Column<'_, K>) -> Pivot<K> {
+    let (row, _) = column.candidates().next().expect("a column to pivot in has candidates");
+    Pivot { row, inverse: None }
 }
 
 /// Why an elimination stopped.
@@ -82,12 +100,12 @@ impl<K: Field> FieldMatrix<K> {
     }
 
     /// The reduced echelon form, eliminating in the first `columns` columns only: the ones
-    /// after them (a right-hand side) are carried along. `choose` is given the nonzero
-    /// entries of a column at or below the rows already used, with their rows, top first.
+    /// after them (a right-hand side) are carried along. `choose` picks each column's pivot
+    /// among its nonzero entries at or below the rows already used.
     pub(crate) fn reduced(
         self,
         columns: usize,
-        choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
     ) -> Result<Echelon<K>, Stuck<K>> {
         let echelon = self.eliminate(columns, choose, Need::Any)?;
         Ok(echelon.expect("only an elimination that needs every column gives up"))
@@ -97,24 +115,24 @@ impl<K: Field> FieldMatrix<K> {
     fn eliminate(
         self,
         columns: usize,
-        mut choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        mut choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
         need: Need,
     ) -> Result<Option<Echelon<K>>, Stuck<K>> {
         let mut m = self.rows;
-        let mut used = Vec::new(); // the pivot column of each reduced row, in order
-        let mut pivots = Vec::new();
+        let steps = m.len().min(columns);
+        let mut used = Vec::with_capacity(steps); // the pivot column of each reduced row
+        let mut pivots = Vec::with_capacity(steps);
         let mut odd = false;
         for col in 0..columns {
             let r = used.len();
-            let candidates: Vec<(usize, &K)> =
-                (r..m.len()).filter(|&i| !m[i][col].is_zero()).map(|i| (i, &m[i][col])).collect();
-            if candidates.is_empty() {
+            let column = Column { rows: &m, from: r, col };
+            if column.candidates().next().is_none() {
                 if need == Need::Every {
                     return Ok(None);
                 }
                 continue;
             }
-            let pivot = choose(&candidates);
+            let pivot = choose(&column);
             if pivot.row != r {
                 m.swap(r, pivot.row);
                 odd = !odd;
@@ -128,17 +146,19 @@ impl<K: Field> FieldMatrix<K> {
                     None => entry.checked_div(&lead).ok_or_else(|| Stuck::Divisor(lead.clone()))?,
                 };
             }
-            let pivot_row = m[r].clone();
+            // taken out while the other rows are worked on, and put back
+            let pivot_row = std::mem::take(&mut m[r]);
             for (i, row) in m.iter_mut().enumerate() {
-                let factor = row[col].clone();
-                if i == r || factor.is_zero() {
+                if i == r || row[col].is_zero() {
                     continue;
                 }
+                let factor = row[col].clone();
                 for (entry, p) in row[col..].iter_mut().zip(&pivot_row[col..]) {
                     let product = factor.checked_mul(p).ok_or(Stuck::TooBig)?;
                     *entry = entry.checked_sub(&product).ok_or(Stuck::TooBig)?;
                 }
             }
+            m[r] = pivot_row;
             used.push(col);
             pivots.push(lead);
         }
@@ -148,7 +168,7 @@ impl<K: Field> FieldMatrix<K> {
     /// The determinant of a square matrix.
     pub(crate) fn determinant(
         self,
-        choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
     ) -> Result<K, Stuck<K>> {
         assert_eq!(self.rows.len(), self.width, "a determinant is of a square matrix");
         let (width, one) = (self.width, self.one.clone());
@@ -160,12 +180,13 @@ impl<K: Field> FieldMatrix<K> {
     /// The inverse of a square matrix, as rows; `None` for a singular one.
     pub(crate) fn inverse(
         self,
-        choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
     ) -> Result<Option<Vec<Vec<K>>>, Stuck<K>> {
         assert_eq!(self.rows.len(), self.width, "an inverse is of a square matrix");
         let (n, one) = (self.width, self.one.clone());
         let mut augmented = self;
         for (i, row) in augmented.rows.iter_mut().enumerate() {
+            row.reserve_exact(n);
             row.extend((0..n).map(|j| if i == j { one.clone() } else { one.zero() }));
         }
         augmented.width = 2 * n;
@@ -174,7 +195,7 @@ impl<K: Field> FieldMatrix<K> {
     }
 
     /// The number of independent rows.
-    pub(crate) fn rank(self, choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>) -> Result<usize, Stuck<K>> {
+    pub(crate) fn rank(self, choose: impl FnMut(&Column<'_, K>) -> Pivot<K>) -> Result<usize, Stuck<K>> {
         let width = self.width;
         Ok(self.reduced(width, choose)?.columns.len())
     }
@@ -183,7 +204,7 @@ impl<K: Field> FieldMatrix<K> {
     /// with 1 there and 0 at the other such columns.
     pub(crate) fn null_space(
         self,
-        choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
     ) -> Result<Vec<Vec<K>>, Stuck<K>> {
         let (width, one) = (self.width, self.one.clone());
         let echelon = self.reduced(width, choose)?;
@@ -203,7 +224,7 @@ impl<K: Field> FieldMatrix<K> {
     pub(crate) fn solve(
         self,
         rhs: &[K],
-        choose: impl FnMut(&[(usize, &K)]) -> Pivot<K>,
+        choose: impl FnMut(&Column<'_, K>) -> Pivot<K>,
     ) -> Result<Option<Vec<K>>, Stuck<K>> {
         assert_eq!(self.rows.len(), self.width, "a system with one solution is square");
         assert_eq!(self.rows.len(), rhs.len(), "a right-hand side has a number for each row");

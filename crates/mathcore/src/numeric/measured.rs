@@ -325,34 +325,10 @@ pub(crate) fn agreed<K: PartialEq>(entries: &[(f64, f64)], classify: impl Fn(&[f
 /// The inverse of a small matrix of values (their errors left aside), by Gauss–Jordan with
 /// the largest pivot; `None` for a singular one.
 fn inverse(a: &[Vec<(f64, f64)>]) -> Option<Vec<Vec<f64>>> {
-    let n = a.len();
-    let mut m: Vec<Vec<f64>> = (0..n)
-        .map(|i| {
-            (0..2 * n).map(|j| if j < n { a[i][j].0 } else { f64::from(u8::from(j - n == i)) }).collect()
-        })
-        .collect();
-    for column in 0..n {
-        let pivot = (column..n).max_by(|&i, &j| m[i][column].abs().total_cmp(&m[j][column].abs()))?;
-        m.swap(column, pivot);
-        let lead = m[column][column];
-        if !(lead.is_finite() && lead != 0.0) {
-            return None;
-        }
-        for x in &mut m[column] {
-            *x /= lead;
-        }
-        let row = m[column].clone();
-        for (i, other) in m.iter_mut().enumerate() {
-            if i != column {
-                let factor = other[column];
-                for (x, r) in other.iter_mut().zip(&row) {
-                    *x -= factor * r;
-                }
-            }
-        }
-    }
-    let found: Vec<Vec<f64>> = m.into_iter().map(|row| row[n..].to_vec()).collect();
-    found.iter().flatten().all(|x| x.is_finite()).then_some(found)
+    use crate::cas::field_matrix::FieldMatrix;
+    use crate::numeric::float_field::largest;
+    let values = a.iter().map(|row| row.iter().map(|entry| entry.0).collect()).collect();
+    FieldMatrix::new(values, a.len(), 1.0).inverse(largest).ok().flatten()
 }
 
 #[cfg(test)]

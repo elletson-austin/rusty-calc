@@ -22,7 +22,7 @@ use std::cmp::Ordering;
 use crate::cas::calculus::substitute;
 use crate::cas::canon::Canon;
 use crate::cas::enclose::sign;
-use crate::cas::field_matrix::{FieldMatrix, Pivot, Stuck};
+use crate::cas::field_matrix::{Column, FieldMatrix, Pivot, Stuck};
 use crate::cas::poly::Poly;
 use crate::exact::{Field, Rational};
 use crate::lang::cause::Cause;
@@ -292,12 +292,15 @@ fn kernel(entries: &[Vec<Rational>], f: &Poly) -> std::result::Result<Vec<Vector
 /// Which of a column's entries to pivot on, with its inverse: a number if there is one,
 /// else any entry that has an inverse. Where none has, the last: dividing by it then fails,
 /// and its gcd with `f` is the split.
-fn pivot<'a>(candidates: &[(usize, &Residue<'a>)]) -> Pivot<Residue<'a>> {
-    if let Some(&(row, number)) = candidates.iter().find(|(_, e)| e.value.degree() == Some(0)) {
+fn pivot<'a>(column: &Column<'_, Residue<'a>>) -> Pivot<Residue<'a>> {
+    if let Some((row, number)) = column.candidates().find(|(_, e)| e.value.degree() == Some(0)) {
         return Pivot { row, inverse: number.inverted() };
     }
-    let invertible = candidates.iter().find_map(|&(row, e)| Some(Pivot { row, inverse: Some(e.inverted()?) }));
-    invertible.unwrap_or_else(|| Pivot { row: candidates[candidates.len() - 1].0, inverse: None })
+    let invertible = column.candidates().find_map(|(row, e)| Some(Pivot { row, inverse: Some(e.inverted()?) }));
+    invertible.unwrap_or_else(|| {
+        let (row, _) = column.candidates().last().expect("a column to pivot in has candidates");
+        Pivot { row, inverse: None }
+    })
 }
 
 /// `v` scaled by a fraction so that all its coefficients are whole, with no common factor.
