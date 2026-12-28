@@ -101,7 +101,6 @@ fn waves(f: &Expr, t: &str) -> Vec<(Expr, Expr)> {
         Expr::Num(_)
         | Expr::Const(_)
         | Expr::Var(_)
-        | Expr::Neg(_)
         | Expr::Bin(..)
         | Expr::Call(..)
         | Expr::Call2(..)
