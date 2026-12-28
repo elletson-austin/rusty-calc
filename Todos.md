@@ -275,7 +275,8 @@ session. What's next is ROADMAP.md's **"Start here"**; each feature's design is 
       used the fixed 64-point rule; a formula with a letter left (`show a*x`) printed all of a's digits
 - [ ] Left by round 34, numeric integrals: the cursor's values and plotted points' labels use the fixed
       rule; an exact root in an uncertain constant prints all its digits (`solve(x = a, x)`);
-      `a*x ≈ approx(4.236531157)*x` marks the same thing twice
+      `a*x ≈ approx(4.236531157)*x` marks the same thing twice; a root, a listed point or a
+      coefficient known to fewer digits than its units prints 120, not 1.2e+02 as `show` does
 - [ ] Left by round 33, numeric integrals: a slow tail's lobes are seen to alternate and shrink on finitely many and assumed
       to go on (`sin(t)*(1e-9 + 1/t)` diverges and would get a value)
 - [x] (round 33: gives `approx(0)`) Possible bug (round 32's 20k run; also on f4cba37, so older):
