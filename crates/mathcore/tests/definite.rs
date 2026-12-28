@@ -290,7 +290,7 @@ fn inf_is_only_a_bound() {
 
 #[test]
 fn a_guard_without_the_variable_stays() {
-    // t/t's guard is about t, checked over the range; one about a letter is not
-    let found = parse("integrate(t*x/x, t, 0, 1)").unwrap();
-    assert!(found.to_string() != "0.5", "{found}");
+    // F = e^(at)/a holds only where a ≠ 0, so at a = 0 it says nothing: the integral stays
+    let found = parse("integrate(e^(a*t), t, 0, 1)").unwrap();
+    assert!(matches!(found, Expr::Integrate { .. }), "{found}");
 }

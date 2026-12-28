@@ -46,7 +46,7 @@ system; a*x = 1; 0*x = sin(a); x
 # --- cas/integrate/definite.rs: definite -----------------------------------------------
 definite; 1/t; t; -1; 1
 definite; e^(t^2); t; 0; 1
-definite; abs(sin(t))*t; t; -1; 1
+definite; abs(sin(t)*t - 1/7); t; -1; 1
 definite; t^2; 2bad; 0; 1
 definite; sin(x*t); t; 0; 1
 definite; (2*ln(t)+3*t-2*ln(t)^2-3*t*ln(t))/(ln(t)^3-t^2*ln(t)-t^3); t; 1; 1.2

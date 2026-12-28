@@ -177,7 +177,7 @@ fn a_refusal_is_known_by_its_cause() {
     // a divisor that is 0 everywhere is bad input, not an integral with no answer
     let nowhere = antiderivative_verdict(&p("e^(x^2)/0"), "x").unwrap_err();
     assert_eq!(nowhere.message, "the integrand divides by zero");
-    let area = why(definite(&p("1/t"), "t", &p("-1"), &p("1")));
+    let area = why(definite(&p("t*x/x"), "t", &p("-1"), &p("1")));
     assert!(matches!(area, Cause::NotContinuous { part: Part::Integrand, .. }), "{area:?}");
     let system = parse_ode_with("x' = sin(x), y' = sin(x) - sin(1)", &defs).unwrap();
     let points = why(Equilibria::new(&system).unwrap().exact().unwrap());

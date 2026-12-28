@@ -108,3 +108,11 @@ fn an_exponent_is_shown_as_its_fraction() {
     assert_eq!(shown("x^0.5"), "x^{{1}/{2}}");
     assert_eq!(shown("x^approx(0.5)"), "x^{0.5}");
 }
+
+/// inf, a bound of an integral, shows as its sign.
+#[test]
+fn an_infinite_bound_shows_as_the_sign() {
+    let e = mathcore::parse("integrate(sin(t)/t, t, 1, inf)").unwrap();
+    let drawn = flat(&from_expr(&e, &BTreeSet::new()));
+    assert!(drawn.contains('∞') && !drawn.contains("inf"), "{drawn}");
+}

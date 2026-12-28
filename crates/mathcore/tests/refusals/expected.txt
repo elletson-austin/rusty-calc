@@ -15,9 +15,9 @@ OutsideScope: solve needs exact numbers (numeric roots are for later)
 OutsideScope: solve can't solve this system exactly yet: a*x*y + y - 1 = 0 isn't linear in x, y
 TooCostly: solve: the numbers are too big to solve this system exactly
 OutsideScope: solve: this system has solutions only where a*sin(a) = 0, an equation in its parameters that solve can't state yet
-OutsideScope: the integrand isn't shown continuous from -1 to 1, so F(b) − F(a) may not be the integral
+none: the integral diverges
 OutsideScope: no elementary antiderivative, so no F(b) − F(a): the value is a number with no elementary form found
-OutsideScope: no antiderivative found for abs(sin(t))*t (it may have none in elementary functions; undecided because abs isn't one of ln, exp and atan)
+OutsideScope: no antiderivative found for abs(sin(t)*t - 1/7) (it may have none in elementary functions; undecided because abs isn't one of ln, exp and atan)
 OutsideScope: '2bad' isn't a variable name (letters, then primes)
 OutsideScope: the antiderivative isn't shown continuous from 0 to 1, so F(b) − F(a) may not be the integral
 OutsideScope: a root sum in the antiderivative isn't shown continuous from 1 to 1.2, so F(b) − F(a) may not be the integral
