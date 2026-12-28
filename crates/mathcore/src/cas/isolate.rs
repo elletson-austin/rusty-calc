@@ -15,7 +15,8 @@
 //! checks the equation's domain for what lies off the way: the constants, and guards
 //! written in braces on the way (`Isolated::guards`).
 //!
-//! sin, cos and tan (and sec, csc, cot) give families in a whole number n (decision 4):
+//! sin, cos and tan (and sec, csc, cot) give families in a whole number n (decision 4), as
+//! (−1)^u = ±1 does:
 //! one such step per equation (a second would need a second whole number). The textbook
 //! angles are exact both ways (`sines`, `tangents`): asin(1/2) = π/6, sin(π/6) = 1/2.
 
@@ -30,7 +31,7 @@ mod undoing;
 
 pub(crate) use angles::{acos_of, atan_of, cosine_at, multiple_of_pi, sine_at};
 use angles::{asin_of, cos_of, sin_of, tan_of, tangent_at};
-use exponential::{exact_log, log_to_base, negative_base, turned_over};
+use exponential::{every_other, exact_log, log_to_base, negative_base, turned_over};
 pub(crate) use pieces::pi_times;
 use pieces::{add, between, compare, div, exact, exp_of, fold, ln_of, mul, number, pi, sign, sub};
 use power::power;
@@ -54,7 +55,7 @@ const MAX_FOLDED: usize = 40;
 pub(crate) struct Isolated {
     pub cases: Vec<Case>,
     /// The whole number the roots are families in (`n`, or `k` when the unknown is n), when
-    /// a step was periodic.
+    /// a step needed one.
     pub integer: Option<String>,
     /// The conditions written in braces on the way to x (`x {x > 3}`, at the top of a side):
     /// they have x in them, to be checked at each root.

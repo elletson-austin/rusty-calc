@@ -383,7 +383,7 @@ fn negative_powers_are_undone_through_the_reciprocal() {
 #[test]
 fn bases_that_cant_be_undone() {
     // a^x = b needs a > 0 and a ≠ 1
-    for args in ["(-1)^x = 1, x", "0^x = 3, x", "x^x = 4, x"] {
+    for args in ["0^x = 3, x", "x^x = 4, x"] {
         assert!(refused(args).contains("exactly yet"), "{args}: {}", refused(args));
     }
     // 1^x is 1
@@ -1200,4 +1200,25 @@ fn several_absolute_values_list_intervals_beside_roots() {
     let end = |n: i64| Some(mathcore::End { at: Expr::int(n), included: true });
     assert_eq!(found.intervals, [mathcore::Span { lo: end(0), hi: end(1) }]);
     assert_eq!(found.roots, [Expr::int(3)]);
+}
+
+#[test]
+fn minus_one_to_a_power_is_every_other_whole_number() {
+    for (args, answer) in [
+        ("(-1)^x = 1, x", "x = 2*n {n in Z}"),
+        ("(-1)^x = -1, x", "x = 1 + 2*n {n in Z}"),
+        ("(-1)^(2*x) = 1, x", "x = n {n in Z}"),
+        ("(-1)^(x + 1) = 1, x", "x = -1 + 2*n {n in Z}"),
+        ("(-1)^x = 2, x", "no real solutions"),
+        ("(-1)^x = 1/2, x", "no real solutions"),
+        ("(-1)^x = 0, x", "no solutions"),
+        ("(-1)^x = 1, x, 0, 6", "x = 0 or x = 2 or x = 4 or x = 6"),
+        ("(-1)^x = -1, x, 0, 4", "x = 1 or x = 3"),
+    ] {
+        assert_eq!(answered(args), answer, "solve({args})");
+    }
+    // a second whole number, or a right side that isn't a fraction
+    for args in ["(-1)^sin(x) = 1, x", "(-1)^x = sqrt(2), x", "(-1)^x = a, x"] {
+        assert!(refused(args).contains("exactly yet"), "{args}");
+    }
 }

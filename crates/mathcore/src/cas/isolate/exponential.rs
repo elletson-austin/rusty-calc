@@ -1,6 +1,6 @@
 //! c^u = t undone: the logarithm to a base above 0, and the whole powers of one below it.
 
-use super::{Needs, div, exact, ln_of, number};
+use super::{Needs, add, div, exact, ln_of, mul, number};
 use crate::exact::Rational;
 use crate::lang::expr::{Condition, Expr, Func};
 use crate::lang::number::Number;
@@ -51,11 +51,22 @@ pub(super) fn exact_log(c: &Expr, t: &Expr) -> Option<i64> {
     None
 }
 
+/// Whether c^u = t holds at every other whole u: c = −1 and t = ±1.
+pub(super) fn every_other(c: &Rational, t: &Expr) -> bool {
+    *c == -Rational::ONE && exact(t).is_some_and(|t| t == Rational::ONE || t == -Rational::ONE)
+}
+
 /// c^u = t for c below 0: (−2)^u has a real value only at a whole u, where it is
 /// (−1)^u·2^u (domain.md: a negative base has no real power), so u is the whole k with
 /// |c|^k = |t| and the sign of (−1)^k that of t, or there is none. Decided for exact t; for
-/// c = −1 and t = ±1 every other k does, which isn't written.
-pub(super) fn negative_base(c: &Rational, t: &Expr, needs: &mut Needs) -> Vec<(Expr, Vec<Condition>)> {
+/// c = −1 and t = ±1 every other k does, u = 2n or 2n + 1 in the whole number `n`, which
+/// `every_other` says this step needs.
+pub(super) fn negative_base(
+    c: &Rational,
+    t: &Expr,
+    n: Option<&str>,
+    needs: &mut Needs,
+) -> Vec<(Expr, Vec<Condition>)> {
     let Some(t) = exact(t) else {
         needs.unknown = true;
         return Vec::new();
@@ -71,8 +82,13 @@ pub(super) fn negative_base(c: &Rational, t: &Expr, needs: &mut Needs) -> Vec<(E
     }
     let (base, size) = (-c, if t.signum() < 0 { -&t } else { t.clone() });
     if base == Rational::ONE {
-        needs.unknown = size == Rational::ONE;
-        return if needs.unknown { Vec::new() } else { none(needs) };
+        if size != Rational::ONE {
+            return none(needs);
+        }
+        let n = n.expect("such a step names its whole number first");
+        let even = mul(Expr::int(2), Expr::var(n));
+        let k = if t.signum() > 0 { even } else { add(even, Expr::int(1)) };
+        return vec![(k, Vec::new())];
     }
     let found = exact_log(&number(base), &number(size.clone()));
     let Some(k) = found else {

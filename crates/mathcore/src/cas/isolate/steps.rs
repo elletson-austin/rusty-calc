@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use super::inverses::{inverse, periodic};
 use super::undoing::Undo;
 use super::{
-    Case, Isolated, MAX_CASES, add, compare, div, exact_log, exp_of, fold, ln_of, log_to_base, mul,
-    negative_base, number, power, sign, sub,
+    Case, Isolated, MAX_CASES, add, compare, div, every_other, exact_log, exp_of, fold, ln_of, log_to_base,
+    mul, negative_base, number, power, sign, sub,
 };
 use crate::cas::simplify::decided;
 use crate::exact::Rational;
@@ -15,7 +15,25 @@ use crate::lang::expr::{BinOp, Condition, Expr, Func, MAX_DEPTH, Rel, depth, fre
 
 /// `undo` applied to every case; false when it can't be (a second periodic step).
 pub(super) fn apply(found: &mut Isolated, undo: &Undo, x: &str) -> Result<bool> {
-    if let Undo::Periodic(_) = undo {
+    let families = match undo {
+        Undo::Periodic(_) => true,
+        Undo::NegativeBase(c) => found.cases.iter().any(|case| every_other(c, &case.root)),
+        Undo::Minus(_)
+        | Undo::Plus(_)
+        | Undo::From(_)
+        | Undo::Negate
+        | Undo::Over(_)
+        | Undo::Times(_)
+        | Undo::Into(_)
+        | Undo::Power(_)
+        | Undo::Root(_)
+        | Undo::Cube
+        | Undo::Exponential(_)
+        | Undo::Log
+        | Undo::Abs
+        | Undo::Inverse(_) => false,
+    };
+    if families {
         if found.integer.is_some() {
             return Ok(false);
         }
@@ -235,7 +253,7 @@ pub(super) fn undo_one(
                 None => log_to_base(t, c),
             })
         }
-        Undo::NegativeBase(c) => negative_base(c, &t, needs),
+        Undo::NegativeBase(c) => negative_base(c, &t, n, needs),
         Undo::Log => one(exp_of(t)),
         Undo::Abs => plus_or_minus(t.clone(), t, needs, false),
         Undo::Periodic(wave) => {

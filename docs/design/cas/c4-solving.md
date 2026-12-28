@@ -1291,3 +1291,7 @@ span alone keeps the old form, `every x {x ≥ 0}{-1 ≤ x ≤ …}`; roots besi
 
 **Several |u|** (`solve_methods.rs`, `by_signs`): a sign choice where every x solves is the
 span where its signs hold, when every u is a line with fractions.
+
+**Base −1** (`isolate/exponential.rs`). (−1)^u = 1 is u = 2n and = −1 is u = 2n + 1, so this
+step names a whole number as a periodic one does, and a second one is refused. (−1)^x = 0
+stays "no solutions", as every base below 0 (`zero_of_a_power`).
