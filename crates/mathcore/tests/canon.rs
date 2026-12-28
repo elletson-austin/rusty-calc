@@ -190,6 +190,8 @@ fn only_integer_powers_combine() {
     assert_eq!(canonical("x^y*x^y"), "(x^y)^2");
     assert_eq!(canonical("2^(1/2)"), "sqrt(2)");
     assert_eq!(canonical("1/sqrt(2*pi)*(2*pi)^(-2x)*(2*pi)^(2x)"), canonical("(2*pi)^(-1/2)"));
+    // sqrt(pi) is a power of pi, not a base that takes its own atom
+    same("(sqrt(pi)*sqrt(sqrt(pi)))*pi", "sqrt(pi)*(sqrt(sqrt(pi))*pi)");
     assert_eq!(canonical("x^approx(2)"), "x^approx(2)");
 }
 

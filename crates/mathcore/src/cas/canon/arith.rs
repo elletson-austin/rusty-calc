@@ -190,9 +190,10 @@ fn taken_root(base: &Canon, exponent: &Canon, factors: &SortedMap<Atom, i64>) ->
 }
 
 /// The atom a base is, when its own whole powers go in the exponent. Not another power's:
-/// `π^(1/3)` is a power of π wherever it isn't a base.
+/// `π^(1/3)` is a power of π wherever it isn't a base, and so is `sqrt(π)` (an atom belongs
+/// to one base, or how a product is grouped would decide which takes it).
 fn own_atom(base: &Canon) -> Option<&Atom> {
-    lone_atom(base).filter(|a| !matches!(a, Atom::Pow(..)))
+    lone_atom(base).filter(|a| !matches!(a, Atom::Pow(..) | Atom::Call(Func::Sqrt, _)))
 }
 
 /// The whole number to take out of an exponent of a base that isn't an atom, leaving its
