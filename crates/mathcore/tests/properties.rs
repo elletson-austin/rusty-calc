@@ -5710,8 +5710,10 @@ proptest_divided! { 8;
                 prop_assert!(held(low), "{}: a root near {} isn't in {:?}", text, low, boxes);
             }
         }
-        // (a polynomial is replaced by its square-free part: an even root has no sign change)
-        let polynomial = [&first, &second].iter().all(|part| part.starts_with("(x - "));
+        // (a polynomial is replaced by its square-free part: an even root has no sign change;
+        // x^(3/3) is x, so its square is one too)
+        let polynomial =
+            [&first, &second].iter().all(|part| part.starts_with("(x - ") || *part == "x^(3/3)");
         for held in boxes.iter().filter(|_| !polynomial) {
             // a root's box has f near 0 somewhere in it, and a value
             let (l, h) = (held.lo().to_f64(), held.hi().to_f64());
